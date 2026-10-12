@@ -1,0 +1,38 @@
+# Decision records
+
+Every important decision is written down as a decision record (ADR) in this folder.
+Decision records explain *why* the project is the way it is, so later sessions do not
+re-argue settled questions or silently contradict them.
+
+## What counts as important
+
+Write a record when a decision is hard or costly to reverse, or shapes later work. Examples:
+
+- Choosing or replacing a library, package, backend or service.
+- Data model, storage, sync or migration strategy.
+- App-wide conventions (state management, navigation, error handling, money handling).
+- Product scope decisions (what is deliberately in or out).
+- Process and tooling decisions (workflow, CI, task tracking).
+
+Not needed for local implementation details that are easy to change and affect one feature.
+
+## Process
+
+1. **Review previous decisions first.** Before making a new decision, read this index and
+   every record related to the topic. The new record must list them under *Related decisions*
+   and either stay consistent with them or explicitly supersede them.
+2. **Write the record** by copying [`0000-template.md`](0000-template.md) to
+   `NNNN-short-title.md` (next free number, kebab-case title). Fill in all sections.
+3. **Status**: `Proposed` while under discussion, `Accepted` once agreed with the user,
+   `Superseded by ADR-NNNN` or `Deprecated` later. Never delete or rewrite an accepted record;
+   supersede it with a new one and update the old record's status line only.
+4. **Update this index** and any docs that summarise the decision (e.g. the stack table in
+   `docs/ARCHITECTURE.md`, linking to the record).
+5. **Commit the record in the same PR** as the change it justifies. Mention it in the PR body
+   and the Trekker handoff comment.
+
+## Index
+
+| ADR | Title | Status |
+|---|---|---|
+| [0001](0001-record-decisions-as-adrs.md) | Record important decisions as ADRs | Accepted |

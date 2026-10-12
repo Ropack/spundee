@@ -15,6 +15,8 @@ The orchestrator plans and coordinates. It does not implement feature code.
 - Add dependencies with `trekker dep add` so `trekker ready` stays truthful.
 - Always `trekker search "<keyword>"` before creating, to avoid duplicates.
 - Source of features: `docs/PRODUCT.md`. Architecture constraints: `docs/ARCHITECTURE.md`.
+- Decisions: `docs/decisions/`. Review related records before planning work that makes or
+  changes a decision; such tasks must include "write decision record" in acceptance criteria.
 
 ## Dispatch
 

@@ -17,6 +17,9 @@ highest-priority unblocked task; tell the user which one.
    - `trekker task show <id>` and `trekker comment list <id>`.
    - Read its epic, and dependencies. If a dependency is not `completed`, stop and report.
    - Read docs relevant to the task (`docs/ARCHITECTURE.md` always; `docs/PRODUCT.md` for features).
+   - Read the decision index `docs/decisions/README.md` and every record related to the task.
+     Work must follow accepted decisions; if the task needs a new or changed decision, write a
+     record (see the index for the process) after reviewing the related previous ones.
 3. **Claim**
    - `trekker task update <id> -s in_progress`
    - `trekker comment add <id> -a claude -c "Started. Plan: <2-4 bullet plan>"`

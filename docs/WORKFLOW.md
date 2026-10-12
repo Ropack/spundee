@@ -30,6 +30,18 @@ Uses `task-start` at the beginning and `task-finish` at the end.
    comment (what changed, decisions, follow-ups, how to verify), set status to `completed`
    once the PR is merged (or leave `in_progress` with a "PR open: <url>" comment until merged).
 
+## Decision records
+
+Every important decision (library/backend choice, data model, sync, app-wide conventions,
+scope, process) is documented as a decision record in [`docs/decisions/`](decisions/README.md).
+
+- **Before deciding**, review the decision index and all related previous records. The new
+  record lists them under *Related decisions* and stays consistent with them or explicitly
+  supersedes them. Never contradict an accepted record silently.
+- Accepted records are not rewritten; a changed decision gets a new record that supersedes the old one.
+- The record is committed in the same PR as the change it justifies and mentioned in the PR body
+  and the Trekker handoff comment.
+
 ## Task conventions
 
 - **Title**: imperative, specific. "Add transaction form with amount + category".

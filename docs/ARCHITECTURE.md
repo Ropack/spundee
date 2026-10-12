@@ -1,7 +1,8 @@
 # Architecture
 
 Status: **initial draft**. Decisions marked *(proposed)* are confirmed in their own Trekker task
-before implementation.
+before implementation, and each confirmed decision gets a decision record in
+[`decisions/`](decisions/README.md) linked from here.
 
 ## Principles
 

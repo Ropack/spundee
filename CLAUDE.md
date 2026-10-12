@@ -15,6 +15,8 @@ Targets: Android (primary), Web, Windows. Package id `cz.ropack.spundee`. Licens
 - [docs/WORKFLOW.md](docs/WORKFLOW.md) — how work is split into single-task sessions, task tracking, git flow. **Mandatory.**
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — layers, state, data, sync, testing, conventions.
 - [docs/PRODUCT.md](docs/PRODUCT.md) — vision, scope, feature backlog source.
+- [docs/decisions/](docs/decisions/README.md) — decision records (ADRs). Every important decision
+  gets a record; review related previous records before making a new decision. **Mandatory.**
 
 ## Task tracking: Trekker
 
