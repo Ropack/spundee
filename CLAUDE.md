@@ -1,0 +1,49 @@
+# Spundee
+
+Personal spending tracker built with Flutter. Inspired by Spendee, aiming to be better.
+Targets: Android (primary), Web, Windows. Package id `cz.ropack.spundee`. License MIT.
+
+## Communication
+
+- Chat with the user in **caveman mode (full)** by default: invoke the `caveman` skill at session start.
+  The user can switch with `/caveman lite|full|ultra|off` or "normal mode".
+- Caveman applies to chat only. Code, comments, commit messages, PR descriptions, docs and
+  Trekker task/comment text are written in normal, clear English.
+
+## Read before working
+
+- [docs/WORKFLOW.md](docs/WORKFLOW.md) — how work is split into single-task sessions, task tracking, git flow. **Mandatory.**
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — layers, state, data, sync, testing, conventions.
+- [docs/PRODUCT.md](docs/PRODUCT.md) — vision, scope, feature backlog source.
+
+## Task tracking: Trekker
+
+All work is tracked in Trekker (`.trekker/trekker.db`, local, gitignored). Use the Trekker MCP tools
+or the `trekker` CLI. Do not use TodoWrite / built-in task lists for project work.
+
+- `trekker quickstart` — reference. `trekker ready` — unblocked todo tasks. `trekker search "<kw>"` before creating anything.
+- One Trekker task = one session = one branch = one PR.
+- In a git worktree, `.trekker` is a directory junction to the main checkout's `.trekker`
+  (created by the SessionStart hook). Never delete it with a recursive delete; use `cmd /c rmdir .trekker`.
+
+## Commands
+
+```bash
+flutter pub get
+dart format .
+flutter analyze
+flutter test
+flutter run -d windows        # fastest dev loop
+flutter run -d chrome
+flutter run -d emulator-5554  # Android emulator (start via `flutter emulators --launch <id>`)
+dart run build_runner build --delete-conflicting-outputs   # after changing codegen sources
+```
+
+Definition of done for any change: `dart format --set-exit-if-changed .`, `flutter analyze` (no issues)
+and `flutter test` all pass.
+
+## Environment notes (Windows dev machine)
+
+- Flutter SDK: `C:\dev\flutter` (stable). Bun + Trekker in `~/.bun/bin`. Node LTS for the Trekker MCP server.
+- `TEMP` is on a RAM disk (`R:`) which breaks winget; set `TEMP`/`TMP` to `C:\dev\_tmp` for installers.
+- Shell tools: PowerShell 5.1 and Git Bash are both available.

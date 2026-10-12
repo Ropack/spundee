@@ -1,0 +1,28 @@
+---
+name: task-finish
+description: Finish the current Trekker task - verify, commit, push, open PR, write handoff comment. Use when implementation of the session's task is done ("finish task", "open PR", "wrap up").
+---
+
+# task-finish
+
+1. **Verify** (all must pass; fix and repeat if not):
+   - `dart format --set-exit-if-changed .`
+   - `flutter analyze`
+   - `flutter test`
+   - For UI changes, use the `verify-app` skill for a quick run and screenshot.
+2. **Check acceptance criteria** from `trekker task show <id>`. List any unmet item; do not
+   claim done if something is missing.
+3. **Commit** with Conventional Commits, referencing the task:
+   `feat: add transaction form (TREK-12)`. Include the attribution trailer required by the session.
+4. **Push and open PR**:
+   - `git push -u origin HEAD`
+   - `gh pr create --base main --title "<commit-style title>" --body <body>`
+   - Body: summary, `Trekker: TREK-<id>`, how to verify, screenshots if UI, follow-ups.
+5. **Handoff comment** in Trekker:
+   `trekker comment add <id> -a claude -c "PR: <url>. Changed: ... Decisions: ... Follow-ups: TREK-.. . Verify: ..."`
+6. **Status**: leave `in_progress` until the PR is merged. After merge (by user or orchestrator):
+   `trekker task update <id> -s completed`.
+7. Tell the user the PR link and what is next (`trekker ready`).
+
+Worktree cleanup (only when asked, after merge): first `cmd /c rmdir .trekker` inside the
+worktree (removes the junction only), then remove the worktree.
