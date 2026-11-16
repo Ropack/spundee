@@ -31,7 +31,7 @@ The orchestrator plans and coordinates. It does not implement feature code.
 ## Review and merge
 
 - `gh pr list`, `gh pr checks <n>`, `gh pr diff <n>`; run `/code-review` for non-trivial PRs.
-- Merge only with green CI and the user's go-ahead (squash merge).
+- Merge only with green CI and the user's go-ahead (merge commit: `gh pr merge --merge`, never squash).
 - After merge: `trekker task update <id> -s completed`, pull `main`, re-check `trekker ready`.
 
 ## Session end

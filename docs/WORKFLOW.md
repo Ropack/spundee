@@ -14,12 +14,26 @@ Uses the `orchestrate` skill. Responsibilities:
    clear descriptions with acceptance criteria, dependencies (`trekker dep add`).
 2. Decide what is next (`trekker ready`), and start task sessions — one per task, each in its own
    git worktree (Claude desktop "new session in worktree", or a subagent with worktree isolation).
-3. Review finished PRs (or run `/code-review`), merge, and confirm tasks are closed.
+3. Start a review session for every finished PR, a rework session when the review requests
+   changes, then merge approved PRs and confirm tasks are closed.
 4. Never implement feature code itself. Small doc/backlog edits are fine.
 
 ### Task session (own worktree, own branch)
 
-Uses `task-start` at the beginning and `task-finish` at the end.
+Uses `task-start` at the beginning and `task-finish` at the end. Each task session works in
+exactly **one role** ([ADR-0003](decisions/0003-role-based-sessions-and-review.md)):
+
+| Role | Does | Typical output |
+|---|---|---|
+| Researcher | Spikes, API investigation, option comparison | `docs/research/*.md`, ADR draft |
+| Designer | UX flows, screen specs, visual design | Spec in `docs/`, mockups |
+| Backend | Data model, DB, repositories, sync, integrations, server code | Code + tests |
+| Frontend | Screens, widgets, state, navigation | Code + widget tests |
+| Reviewer | Reviews one PR; writes no feature code | Review comment, verdict |
+
+A piece of work that needs several roles is not one task: the orchestrator splits it into one
+task per role, linked with dependencies (for example design, then backend, then frontend).
+No large task is done in a single session.
 
 1. `task-start <TREK-id>`: read the task and its comments, set status `in_progress`,
    create branch `<type>/<trek-id>-<slug>` (e.g. `feat/trek-12-add-transaction-form`).
@@ -29,6 +43,28 @@ Uses `task-start` at the beginning and `task-finish` at the end.
 4. `task-finish`: commit, push, open PR (`Closes TREK-<id>` in body), add a Trekker handoff
    comment (what changed, decisions, follow-ups, how to verify), set status to `completed`
    once the PR is merged (or leave `in_progress` with a "PR open: <url>" comment until merged).
+
+## Review and handoff
+
+Code is always reviewed by a different session than the one that wrote it.
+
+1. **Implement** — the author session opens the PR, writes a `Handoff:` comment and tags the
+   task `needs-review`.
+2. **Review** — a new session in the reviewer role reads the task, its comments and the PR
+   diff (and runs `/code-review`), then writes a `Review:` comment with findings and sets the
+   tag to `approved` or `changes-requested`. The reviewer does not fix the code.
+3. **Rework** — on `changes-requested`, a new session takes the task, addresses the relevant
+   findings on the same branch, writes a `Rework:` comment (what was fixed, what was declined
+   and why) and tags `needs-review` again. Repeat from step 2.
+4. **Merge** — the orchestrator merges an `approved` PR and sets the task `completed`.
+
+The Trekker task is the only handoff channel. A session must be able to continue from the task
+description, its comments, the PR and the docs alone, never from another session's chat.
+Comments start with their kind (`Handoff:`, `Review:`, `Rework:`, `Checkpoint:`, `Decision:`)
+and state the current state of the task and the next step.
+
+Research and design tasks follow the same loop; the "review" is the owner's or orchestrator's
+acceptance of the document.
 
 ## Decision records
 
@@ -47,17 +83,27 @@ scope, process) is documented as a decision record in [`docs/decisions/`](decisi
 - **Title**: imperative, specific. "Add transaction form with amount + category".
 - **Description**: context, acceptance criteria (checklist), out-of-scope notes, links to docs.
 - **Priority**: 0 = critical … 5 = someday. Default 2.
-- **Tags**: area (`data`, `sync`, `ui`, `infra`, `docs`) and type (`feat`, `fix`, `chore`, `refactor`, `test`).
+- **Tags**: area (`data`, `sync`, `ui`, `infra`, `docs`) and type (`feat`, `fix`, `chore`, `refactor`, `test`),
+  plus the review state while a PR is open (`needs-review`, `changes-requested`, `approved`).
+- **Unknowns**: a feature-level task may carry *TBD* items. They are settled with the owner and
+  the task is split into implementation-sized tasks before any session implements it.
 - **Epics**: one per feature area or milestone (e.g. `M0 Setup`, `M1 MVP: Transactions`).
 - **Comments**: every session leaves at least one comment on its task before it ends —
   progress checkpoint or final handoff. Before context compaction, add a checkpoint comment.
 
 ## Git
 
-- `main` is protected; all changes go through PRs. Squash-merge.
+- `main` is protected; all changes go through PRs, merged with a **merge commit**
+  (`gh pr merge --merge`). No squash and no rebase merge: the branch's atomic commits stay in
+  history, grouped under the merge commit of their PR.
 - Branch names: `<type>/<trek-id>-<slug>`.
 - Commits: Conventional Commits (`feat:`, `fix:`, `chore:`, `docs:`, `refactor:`, `test:`),
   referencing the task: `feat: add transaction form (TREK-12)`.
+- Commits are **atomic**: one logical change per commit, which builds and passes tests on its
+  own. Keep refactors, formatting, generated code and behavior changes in separate commits.
+  The message says why, not only what.
+- Every change to the project is recorded: code in git, decisions in ADRs, state and context
+  in Trekker, lasting knowledge in `docs/`.
 - CI (GitHub Actions) must be green before merge.
 
 ## Worktrees and Trekker
