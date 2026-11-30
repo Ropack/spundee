@@ -14,8 +14,9 @@ Uses the `orchestrate` skill. Responsibilities:
    clear descriptions with acceptance criteria, dependencies (`trekker dep add`).
 2. Decide what is next (`trekker ready`), and start task sessions — one per task, each in its own
    git worktree (Claude desktop "new session in worktree", or a subagent with worktree isolation).
-3. Start a review session for every finished PR, a rework session when the review requests
-   changes, then merge approved PRs and confirm tasks are closed.
+3. Start a review session for every finished PR and a rework session when the review requests
+   changes. Merge approved PRs automatically when nothing needs the owner (see step 4 of
+   *Review and handoff*), close their tasks and clean up their worktrees and branches.
 4. Never implement feature code itself. Small doc/backlog edits are fine.
 
 ### Task session (own worktree, own branch)
@@ -41,8 +42,9 @@ No large task is done in a single session.
    (linked to the epic, with a dependency if needed) instead of expanding scope.
 3. Write/adjust tests. Run format, analyze, test.
 4. `task-finish`: commit, push, open PR (`Closes TREK-<id>` in body), add a Trekker handoff
-   comment (what changed, decisions, follow-ups, how to verify), set status to `completed`
-   once the PR is merged (or leave `in_progress` with a "PR open: <url>" comment until merged).
+   comment (what changed, decisions, follow-ups, how to verify) and leave the task
+   `in_progress`. It becomes `completed` when the approved PR is merged (step 4 of
+   *Review and handoff*).
 
 ## Review and handoff
 
@@ -56,11 +58,28 @@ Code is always reviewed by a different session than the one that wrote it.
 3. **Rework** — on `changes-requested`, a new session takes the task, addresses the relevant
    findings on the same branch, writes a `Rework:` comment (what was fixed, what was declined
    and why) and tags `needs-review` again. Repeat from step 2.
-4. **Merge** — the orchestrator merges an `approved` PR and sets the task `completed`.
+4. **Merge** — approved PRs are merged automatically, without asking the owner, when nothing
+   needs their attention ([ADR-0007](decisions/0007-merge-approved-prs-automatically.md)).
+   All of these must hold:
+   - a reviewer session (not the author) tagged the task `approved`, with no later rework
+     waiting for review;
+   - CI is green (`gh pr checks <n>`);
+   - the PR is mergeable (no conflicts);
+   - the task has no open TBDs and no owner decision waiting;
+   - the change is not risky (destructive data migrations, security or credentials handling,
+     the shared Flutter SDK, repository or CI settings, anything else hard to undo).
+
+   Then the session that sees the approval (usually the orchestrator) runs
+   `gh pr merge <n> --merge`, sets the task `completed` with a `Merged:` comment, and removes
+   the task's worktree (junction first, see *Worktrees and Trekker*) and branch.
+
+   Ask the owner only when a `changes-requested` loop stalls, CI fails and the fix is not
+   obvious, the PR has conflicts that need a judgement call, an owner decision or TBD is open,
+   or the change is risky.
 
 The Trekker task is the only handoff channel. A session must be able to continue from the task
 description, its comments, the PR and the docs alone, never from another session's chat.
-Comments start with their kind (`Handoff:`, `Review:`, `Rework:`, `Checkpoint:`, `Decision:`)
+Comments start with their kind (`Handoff:`, `Review:`, `Rework:`, `Checkpoint:`, `Decision:`, `Merged:`)
 and state the current state of the task and the next step.
 
 Research and design tasks follow the same loop; the "review" is the owner's or orchestrator's
