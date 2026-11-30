@@ -19,6 +19,8 @@ before implementation, and each confirmed decision gets a decision record in
 
 | Concern | Choice |
 |---|---|
+| Flutter SDK | Pinned exact version in `pubspec.yaml`, explicit upgrades ([ADR-0004](decisions/0004-pin-flutter-version.md)) |
+| Material widgets | `material_ui` package (replaces deprecated `package:flutter/material.dart`) |
 | State management / DI | Riverpod *(proposed)* |
 | Navigation | go_router *(proposed)* |
 | Local DB | drift (SQLite; web via WASM, Windows/Android native) *(proposed)* |

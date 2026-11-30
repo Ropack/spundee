@@ -36,3 +36,4 @@ Not needed for local implementation details that are easy to change and affect o
 | ADR | Title | Status |
 |---|---|---|
 | [0001](0001-record-decisions-as-adrs.md) | Record important decisions as ADRs | Accepted |
+| [0004](0004-pin-flutter-version.md) | Pin the Flutter version and upgrade it explicitly | Accepted |
