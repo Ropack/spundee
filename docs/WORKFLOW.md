@@ -93,8 +93,10 @@ description, its comments, the PR and the docs alone, never from another session
 Comments start with their kind (`Handoff:`, `Review:`, `Rework:`, `Checkpoint:`, `Decision:`, `Merged:`)
 and state the current state of the task and the next step.
 
-Research and design tasks follow the same loop; the "review" is the owner's or orchestrator's
-acceptance of the document.
+Research and design tasks follow the same loop: a reviewer session reviews the document. Owner
+or orchestrator acceptance does not replace the `approved` tag. A document that needs the
+owner's acceptance, or leaves a decision to the owner, counts as an open owner decision and
+blocks automatic merge.
 
 ## Decision records
 

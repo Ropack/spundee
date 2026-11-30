@@ -42,6 +42,10 @@ The orchestrator plans and coordinates. It does not implement feature code.
   - no open TBDs or owner decisions on the task (`trekker comment list <id>`);
   - the change is not risky (destructive data migration, security/credentials, shared Flutter
     SDK, repository or CI settings, anything hard to undo).
+
+  Research and design documents follow the same rule. Owner or orchestrator acceptance does not
+  replace the reviewer's `approved` tag. A document that needs the owner's acceptance, or leaves
+  a decision to the owner, counts as an open owner decision.
 - Merge steps:
   1. If `mergeStateStatus` is `BEHIND`: `gh pr update-branch <n>` (never `--rebase`), then
      wait for CI on the new head (`gh pr checks <n> --watch`).

@@ -53,6 +53,11 @@ Option 2. A PR is merged without asking the owner when all of these hold:
   `Decision:` question or a task blocked on the owner).
 - The change is not risky (see below).
 
+Research and design documents follow the same rule. Owner or orchestrator acceptance does not
+replace the reviewer's `approved` tag. A document that needs the owner's acceptance, or leaves
+a decision to the owner, counts as an open owner decision. This matches ADR-0003 (every PR is
+reviewed by a reviewer session) and removes the earlier exception in `docs/WORKFLOW.md`.
+
 When the branch is behind `main` (`BEHIND`), the merging session runs
 `gh pr update-branch <n>` and waits for CI. A merge of `main` with no other changes (no
 conflict resolution, no extra edits) keeps the approval. Any other new commit needs a new
