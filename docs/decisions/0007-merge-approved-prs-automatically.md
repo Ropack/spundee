@@ -7,10 +7,10 @@
 ## Context
 
 [ADR-0003](0003-role-based-sessions-and-review.md) introduced an independent review session for
-every PR and left the merge to the orchestrator. In practice the orchestrator also asked the
-owner for a go-ahead before every merge (the `orchestrate` skill said "Merge only with green CI
-and the user's go-ahead"). Once a separate reviewer has approved and CI is green, that question
-adds a wait without adding a check: the owner had nothing to decide.
+every PR. `docs/WORKFLOW.md`, which ADR-0003 refers to, said that the orchestrator merges an
+approved PR, and the `orchestrate` skill required the owner's go-ahead before every merge
+("Merge only with green CI and the user's go-ahead"). Once a separate reviewer has approved and
+CI is green, that question adds a wait without adding a check: the owner had nothing to decide.
 
 On 2026-11-30, after PR #7 (TREK-74) was approved, the owner decided that approved PRs should be
 merged automatically when nothing needs their attention, and that the rule must live in the repo
@@ -21,9 +21,9 @@ docs so every session follows it.
 - ADR-0001 — consistent with; this process decision is recorded as an ADR.
 - ADR-0002 — not affected; scope decisions still go to the owner (they are owner decisions,
   which block automatic merge).
-- ADR-0003 — refines; keeps the independent review and the merge-commit rule, and replaces
-  "the orchestrator merges an approved PR" (after asking the owner) with an automatic merge
-  under explicit conditions.
+- ADR-0003 — refines; keeps the independent review and the merge-commit rule, and adds the
+  conditions for an automatic merge. They replace the merge step of `docs/WORKFLOW.md` and the
+  owner go-ahead of the `orchestrate` skill.
 - ADR-0004 — not affected; a Flutter upgrade PR follows the same rule, but changes the shared
   SDK and so counts as a risky change.
 
@@ -44,15 +44,29 @@ Option 2. A PR is merged without asking the owner when all of these hold:
 
 - A reviewer session other than the author tagged the Trekker task `approved`
   (and no later `Rework:` comment is waiting for review).
-- CI is green (`gh pr checks <n>`).
-- The PR is mergeable: no conflicts, up to date enough for the required checks.
+- The PR head is the approved commit: the full SHA recorded in the `Review:` comment, or that
+  commit followed only by clean merges of `main`.
+- CI is green on the PR head (`gh pr checks <n>`).
+- The PR is mergeable: no conflicts, and the branch is up to date with `main` (branch
+  protection is strict).
 - The task has no open TBDs and no owner decision waiting (for example an open
   `Decision:` question or a task blocked on the owner).
 - The change is not risky (see below).
 
+Research and design documents follow the same rule. Owner or orchestrator acceptance does not
+replace the reviewer's `approved` tag. A document that needs the owner's acceptance, or leaves
+a decision to the owner, counts as an open owner decision. This matches ADR-0003 (every PR is
+reviewed by a reviewer session) and removes the earlier exception in `docs/WORKFLOW.md`.
+
+When the branch is behind `main` (`BEHIND`), the merging session runs
+`gh pr update-branch <n>` and waits for CI. A merge of `main` with no other changes (no
+conflict resolution, no extra edits) keeps the approval. Any other new commit needs a new
+review.
+
 Then the session that sees the approval (usually the orchestrator) runs
-`gh pr merge <n> --merge`, sets the Trekker task `completed` with a short `Merged:` comment,
-and removes the task's worktree and branch.
+`gh pr merge <n> --merge --match-head-commit <head-sha>`, sets the Trekker task `completed`
+with a short `Merged:` comment, and removes the task's worktree and branch. The worktree's
+`.trekker` junction is removed first (see *Worktrees and Trekker* in `docs/WORKFLOW.md`).
 
 The owner is asked only when:
 
@@ -70,6 +84,8 @@ The owner is asked only when:
   and problems only.
 - The reviewer session and CI are the only quality gate for ordinary changes, so reviews must
   stay thorough and verdicts honest.
+- Approval covers a specific commit. A fix pushed after approval, however small, costs another
+  review. Updating a branch from `main` does not.
 - `docs/WORKFLOW.md` and the `orchestrate` skill describe the rule. The broader skill rework
   for role-based sessions stays in TREK-15.
 - Revisit if an automatically merged PR causes a problem that the owner would have caught.

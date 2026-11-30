@@ -39,19 +39,40 @@ The orchestrator plans and coordinates. It does not implement feature code.
 - `gh pr list`, `gh pr checks <n>`, `gh pr view <n> --json mergeable,mergeStateStatus`.
 - **Merge automatically, without asking the user**, when all hold (ADR-0007):
   - the task is tagged `approved` by a reviewer session (not the author), no rework pending;
-  - CI is green;
-  - the PR is mergeable (no conflicts);
+  - the PR head is the approved commit: the SHA in the `Review:` comment, or that commit
+    followed only by clean merges of `main` (no conflict resolution, no extra edits);
+  - CI is green on the PR head;
+  - the PR is mergeable: no conflicts, and the branch is up to date with `main` (branch
+    protection is strict);
   - no open TBDs or owner decisions on the task (`trekker comment list <id>`);
   - the change is not risky (destructive data migration, security/credentials, shared Flutter
     SDK, repository or CI settings, anything hard to undo).
+
+  Research and design documents follow the same rule. Owner or orchestrator acceptance does not
+  replace the reviewer's `approved` tag. A document that needs the owner's acceptance, or leaves
+  a decision to the owner, counts as an open owner decision.
 - Merge steps:
-  1. `gh pr merge <n> --merge` (merge commit, never squash or rebase).
-  2. `trekker task update <id> -s completed` and
+  1. If `mergeStateStatus` is `BEHIND`: `gh pr update-branch <n>` (never `--rebase`), then
+     wait for CI on the new head (`gh pr checks <n> --watch`).
+  2. Read the head: `gh pr view <n> --json headRefOid -q .headRefOid`. If it differs from the
+     reviewed SHA, run `git fetch origin` and check that only clean merges of `main` were added:
+     - `git merge-base --is-ancestor <reviewed-sha> <head-sha>` succeeds;
+     - `git rev-list --no-merges <head-sha> --not <reviewed-sha> origin/main` prints nothing;
+     - `git log --merges --remerge-diff --oneline <head-sha> --not <reviewed-sha> origin/main`
+       prints only commit lines, no diff.
+
+     If any check fails, do not merge: tag the task `needs-review` and start a reviewer session.
+  3. `gh pr merge <n> --merge --match-head-commit <head-sha>` (merge commit, never squash or
+     rebase). If it is rejected because the head moved or the branch is behind again, repeat
+     from step 1.
+  4. `trekker task update <id> -s completed` and
      `trekker comment add <id> -a orchestrator -c "Merged: PR #<n> merged as <sha>. Task completed."`
-  3. Remove the worktree: `cmd /c rmdir <worktree>\.trekker` first (junction only), then
-     `git worktree remove <worktree>`; delete the branch locally (`git branch -d <branch>`)
-     and on the remote if it still exists.
-  4. `git pull` on `main`, re-check `trekker ready`.
+  5. Remove the worktree. First remove the junction (the link only): PowerShell
+     `cmd /c rmdir "<worktree>\.trekker"`, Git Bash `cmd //c rmdir "<worktree>\.trekker"`.
+     Then run `git worktree remove <worktree>`.
+  6. `git pull` on `main`, then delete the branch locally (`git branch -d <branch>`) and on the
+     remote if it still exists. Pulling first lets `-d` see the branch as merged.
+  7. Re-check `trekker ready`.
 - Ask the user only for: a `changes-requested` loop that stalls, failing CI without an obvious
   fix, conflicts needing judgement, an open owner decision or TBD, or a risky change.
 
