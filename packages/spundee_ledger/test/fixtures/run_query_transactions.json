@@ -1,0 +1,37 @@
+[
+  {
+    "document": {
+      "name": "projects/spendee-app/databases/(default)/documents/users/user-1/wallets/wallet-cash/transactions/tx-1",
+      "fields": {
+        "type": {"stringValue": "regular"},
+        "category": {"stringValue": "cat-food"},
+        "note": {"stringValue": "Test oběd"},
+        "amount": {"stringValue": "-150"},
+        "usdValue": {"mapValue": {"fields": {"exchangeRate": {"stringValue": "0.04463692"}, "amount": {"stringValue": "-6.695538"}}}},
+        "madeAt": {"timestampValue": "2026-11-30T16:23:13Z"},
+        "madeAtTimezone": {"stringValue": "Europe/Prague"},
+        "madeAtTimezoneOffset": {"integerValue": "3600"},
+        "path": {"mapValue": {"fields": {"user": {"stringValue": "user-1"}, "wallet": {"stringValue": "wallet-cash"}, "transaction": {"stringValue": "tx-1"}}}},
+        "author": {"stringValue": "user-1"},
+        "modelVersion": {"integerValue": "1"},
+        "updatedAt": {"timestampValue": "2026-11-30T16:23:14.512000Z"}
+      }
+    },
+    "readTime": "2026-11-30T20:00:00.000000Z"
+  },
+  {
+    "document": {
+      "name": "projects/spendee-app/databases/(default)/documents/users/user-1/wallets/wallet-cash/transactions/tx-2",
+      "fields": {
+        "type": {"stringValue": "regular"},
+        "category": {"stringValue": "cat-food"},
+        "amount": {"stringValue": "-42.50"},
+        "madeAt": {"timestampValue": "2026-11-29T11:00:00Z"},
+        "madeAtTimezoneOffset": {"integerValue": "3600"},
+        "path": {"mapValue": {"fields": {"user": {"stringValue": "user-1"}, "wallet": {"stringValue": "wallet-cash"}, "transaction": {"stringValue": "tx-2"}}}},
+        "spundeeBatch": {"stringValue": "b20261130-120000-abcd"}
+      }
+    },
+    "readTime": "2026-11-30T20:00:00.000000Z"
+  }
+]

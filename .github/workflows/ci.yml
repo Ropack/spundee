@@ -23,4 +23,7 @@ jobs:
       - run: dart format --output=none --set-exit-if-changed .
       - run: flutter analyze
       - run: flutter test
+      - name: Test pure-Dart packages
+        run: dart test
+        working-directory: packages/spundee_ledger
       - run: flutter build web --release

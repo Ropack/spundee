@@ -1,0 +1,5 @@
+/// The `ledger` CLI and its `dart:io` helpers.
+library;
+
+export 'src/cli.dart';
+export 'src/file_token_store.dart';

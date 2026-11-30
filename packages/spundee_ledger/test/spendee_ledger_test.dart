@@ -1,0 +1,300 @@
+import 'dart:convert';
+
+import 'package:spundee_ledger/spundee_ledger.dart';
+import 'package:test/test.dart';
+
+import 'fake_spendee.dart';
+
+void main() {
+  late FakeSpendee fake;
+  late MemoryTokenStore store;
+
+  setUp(() {
+    fake = FakeSpendee();
+    store = MemoryTokenStore();
+  });
+
+  group('SpendeeAuth', () {
+    test(
+      'signIn logs in to Spendee and stores only the refresh token',
+      () async {
+        final session = await SpendeeAuth(
+          fake.client,
+          store,
+        ).signIn('test@example.com', 'secret');
+        expect(session.userUuid, 'user-1');
+        expect(fake.spendeeLoginCalled, isTrue);
+        expect(store.token, 'refresh-1');
+        final login = fake.requests.firstWhere(
+          (r) => r.url.host == 'api.spendee.com',
+        );
+        expect(login.url.path, '/v3/auth/login');
+        expect(login.headers['Spendee-Platform'], 'web');
+        expect(
+          jsonDecode(login.body),
+          containsPair('timezone', 'Europe/Prague'),
+        );
+      },
+    );
+
+    test('signIn reports a wrong password', () async {
+      await expectLater(
+        SpendeeAuth(fake.client, store).signIn('test@example.com', 'wrong'),
+        throwsA(
+          isA<LedgerException>()
+              .having((e) => e.code, 'code', 'login_failed')
+              .having(
+                (e) => e.message,
+                'message',
+                contains('INVALID_PASSWORD'),
+              ),
+        ),
+      );
+      expect(store.token, isNull);
+    });
+
+    test('session refreshes the stored token without a new login', () async {
+      final fake = FakeSpendee(claimAfterLogin: false);
+      store.token = 'refresh-0';
+      final session = await SpendeeAuth(fake.client, store).session();
+      expect(session.userUuid, 'user-1');
+      expect(fake.spendeeLoginCalled, isFalse);
+      expect(store.token, 'refresh-1', reason: 'rotated token is kept');
+    });
+
+    test(
+      'session repeats the Spendee login when the claim is missing',
+      () async {
+        store.token = 'refresh-0';
+        final session = await SpendeeAuth(fake.client, store).session();
+        expect(session.userUuid, 'user-1');
+        expect(fake.spendeeLoginCalled, isTrue);
+        expect(fake.refreshCount, 2);
+      },
+    );
+
+    test('session fails clearly without or with a revoked login', () async {
+      await expectLater(
+        SpendeeAuth(fake.client, store).session(),
+        throwsA(
+          isA<LedgerException>().having((e) => e.code, 'code', 'not_logged_in'),
+        ),
+      );
+      store.token = 'revoked';
+      await expectLater(
+        SpendeeAuth(fake.client, store).session(),
+        throwsA(
+          isA<LedgerException>().having((e) => e.code, 'code', 'login_expired'),
+        ),
+      );
+    });
+  });
+
+  group('SpendeeLedger', () {
+    late SpendeeLedger ledger;
+
+    setUp(() {
+      var n = 0;
+      ledger = SpendeeLedger(
+        FirestoreClient(
+          fake.client,
+          const SpendeeSession(idToken: 'id-token', userUuid: 'user-1'),
+        ),
+        newId: () => 'new-${++n}',
+      );
+    });
+
+    test('reads wallets and categories', () async {
+      final wallets = await ledger.wallets();
+      expect(wallets.map((w) => w.name), ['Hotovost', 'Bank']);
+      expect(wallets.map((w) => w.writable), [true, false]);
+      final categories = await ledger.categories();
+      expect(categories.first.name, 'Jídlo a pití');
+      expect(categories.first.image, 2);
+      expect(categories.last.isActive, isFalse);
+      expect(fake.requests.first.headers['Authorization'], 'Bearer id-token');
+    });
+
+    test('queries transactions by madeAt range per wallet', () async {
+      fake.queryResponses['wallet-cash'] = fixture(
+        'run_query_transactions.json',
+      );
+      final txs = await ledger.transactions(
+        from: DateTime.utc(2026, 11, 28, 23),
+        to: DateTime.utc(2026, 11, 30, 23),
+      );
+      expect(fake.queries, hasLength(2), reason: 'one query per wallet');
+      expect(
+        fake.queries.first.url.path,
+        endsWith('/users/user-1/wallets/wallet-cash:runQuery'),
+      );
+      final query = jsonDecode(fake.queries.first.body) as Map;
+      final filters = at(query, [
+        'structuredQuery',
+        'where',
+        'compositeFilter',
+        'filters',
+      ]) as List;
+      expect(at(filters.first, ['fieldFilter', 'value']), {
+        'timestampValue': '2026-11-28T23:00:00.000Z',
+      });
+      expect(txs.map((t) => t.id), [
+        'tx-2',
+        'tx-1',
+      ], reason: 'sorted by madeAt');
+      expect(txs.first.amount, '-42.5');
+      expect(txs.first.batch, 'b20261130-120000-abcd');
+      expect(txs.last.note, 'Test oběd');
+      expect(txs.last.walletId, 'wallet-cash');
+    });
+
+    test(
+      'creates transactions in the web app shape with a batch marker',
+      () async {
+        final created = await ledger.create([
+          NewTransaction(
+            walletId: 'wallet-cash',
+            categoryId: 'cat-food',
+            amountMinor: -15000,
+            madeAt: DateTime.utc(2026, 11, 30, 11),
+            timezoneOffsetSeconds: 3600,
+            note: 'Oběd',
+          ),
+          NewTransaction(
+            walletId: 'wallet-cash',
+            categoryId: 'cat-salary',
+            amountMinor: 100000,
+            madeAt: DateTime.utc(2026, 11, 30, 11),
+            timezoneOffsetSeconds: 3600,
+          ),
+        ], batch: 'b1');
+        expect(created.map((t) => t.id), ['new-1', 'new-2']);
+        expect(fake.commits, hasLength(1), reason: 'one atomic commit');
+        final writes = fake.commits.single['writes'] as List;
+        final first = writes.first as Map;
+        expect(
+          at(first, ['update', 'name']),
+          'projects/spendee-app/databases/(default)/documents/users/user-1/'
+          'wallets/wallet-cash/transactions/new-1',
+        );
+        expect(first['currentDocument'], {'exists': false});
+        expect(first['updateTransforms'], [
+          {'fieldPath': 'updatedAt', 'setToServerValue': 'REQUEST_TIME'},
+        ]);
+        final fields = at(first, ['update', 'fields']) as Map;
+        expect(fields['type'], {'stringValue': 'regular'});
+        expect(fields['amount'], {'stringValue': '-150'});
+        expect(fields['note'], {'stringValue': 'Oběd'});
+        expect(fields['madeAt'], {
+          'timestampValue': '2026-11-30T11:00:00.000Z',
+        });
+        expect(fields['madeAtTimezone'], {'stringValue': 'Europe/Prague'});
+        expect(fields['madeAtTimezoneOffset'], {'integerValue': '3600'});
+        expect(fields['modelVersion'], {'integerValue': '1'});
+        expect(fields['author'], {'stringValue': 'user-1'});
+        expect(fields['spundeeBatch'], {'stringValue': 'b1'});
+        expect(fields['usdValue'], {
+          'mapValue': {
+            'fields': {
+              'exchangeRate': {'stringValue': '0.04463692'},
+              'amount': {'stringValue': '-6.695538'},
+            },
+          },
+        });
+        expect(at(fields, ['path', 'mapValue', 'fields', 'transaction']), {
+          'stringValue': 'new-1',
+        });
+        final second = at(writes.last, ['update', 'fields']) as Map;
+        expect(
+          second.containsKey('note'),
+          isFalse,
+          reason: 'empty fields are omitted',
+        );
+        expect(second['amount'], {'stringValue': '1000'});
+      },
+    );
+
+    test('refuses to write to a bank wallet', () async {
+      await expectLater(
+        ledger.create([
+          NewTransaction(
+            walletId: 'wallet-bank',
+            categoryId: 'cat-food',
+            amountMinor: -100,
+            madeAt: DateTime.utc(2026, 11, 30),
+            timezoneOffsetSeconds: 3600,
+          ),
+        ], batch: 'b1'),
+        throwsA(
+          isA<LedgerException>().having(
+            (e) => e.code,
+            'code',
+            'wallet_read_only',
+          ),
+        ),
+      );
+      await expectLater(
+        ledger.delete([const TransactionRef(walletId: 'wallet-bank', id: 'x')]),
+        throwsA(
+          isA<LedgerException>().having(
+            (e) => e.code,
+            'code',
+            'wallet_read_only',
+          ),
+        ),
+      );
+      expect(fake.commits, isEmpty);
+    });
+
+    test('deletes with a delete write that requires the document', () async {
+      await ledger.delete([
+        const TransactionRef(walletId: 'wallet-cash', id: 'tx-1'),
+        const TransactionRef(walletId: 'wallet-cash', id: 'tx-2'),
+      ]);
+      final writes = fake.commits.single['writes'] as List;
+      expect(writes.first, {
+        'delete':
+            'projects/spendee-app/databases/(default)/documents/users/user-1/'
+            'wallets/wallet-cash/transactions/tx-1',
+        'currentDocument': {'exists': true},
+      });
+      expect(writes, hasLength(2));
+    });
+
+    test('finds a batch by its marker in every wallet', () async {
+      fake.queryResponses['"b20261130-120000-abcd"'] = fixture(
+        'run_query_transactions.json',
+      );
+      await ledger.batchTransactions('b20261130-120000-abcd');
+      expect(fake.queries, hasLength(2));
+      final where = at(jsonDecode(fake.queries.first.body), [
+        'structuredQuery',
+        'where',
+      ]);
+      expect(where, {
+        'fieldFilter': {
+          'field': {'fieldPath': 'spundeeBatch'},
+          'op': 'EQUAL',
+          'value': {'stringValue': 'b20261130-120000-abcd'},
+        },
+      });
+    });
+
+    test('reports Firestore errors with the HTTP status', () async {
+      final ledger = SpendeeLedger(
+        FirestoreClient(
+          fake.client,
+          const SpendeeSession(idToken: 'id-token', userUuid: 'other'),
+        ),
+      );
+      await expectLater(
+        ledger.wallets(),
+        throwsA(
+          isA<LedgerException>()
+              .having((e) => e.code, 'code', 'read_failed')
+              .having((e) => e.details, 'details', {'status': 404}),
+        ),
+      );
+    });
+  });
+}

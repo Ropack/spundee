@@ -1,0 +1,121 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+/// Reads a recorded response from `test/fixtures`.
+String fixture(String name) => File('test/fixtures/$name').readAsStringSync();
+
+/// Follows [path] (map keys) into decoded JSON.
+Object? at(Object? json, List<String> path) {
+  var current = json;
+  for (final key in path) {
+    current = (current! as Map)[key];
+  }
+  return current;
+}
+
+/// A fake JWT with the given claims (signature not checked by the client).
+String fakeJwt(Map<String, Object?> claims) {
+  String part(Object o) =>
+      base64Url.encode(utf8.encode(jsonEncode(o))).replaceAll('=', '');
+  return '${part({'alg': 'RS256'})}.${part(claims)}.signature';
+}
+
+/// A fake Spendee backend (Firebase Auth, Spendee login, Firestore REST)
+/// serving recorded fixtures and recording every request.
+class FakeSpendee {
+  FakeSpendee({this.claimAfterLogin = true});
+
+  /// Whether the refreshed token carries `user_uuid` only after the Spendee
+  /// login was called.
+  final bool claimAfterLogin;
+
+  final requests = <http.Request>[];
+  bool spendeeLoginCalled = false;
+  int refreshCount = 0;
+
+  /// Response for `:runQuery` calls, keyed by a substring of the body.
+  final queryResponses = <String, String>{};
+
+  late final client = MockClient(_handle);
+
+  List<Map<String, Object?>> get commits => [
+    for (final r in requests)
+      if (r.url.path.endsWith(':commit'))
+        (jsonDecode(r.body) as Map).cast<String, Object?>(),
+  ];
+
+  List<http.Request> get queries => [
+    for (final r in requests)
+      if (r.url.path.endsWith(':runQuery')) r,
+  ];
+
+  Future<http.Response> _handle(http.Request request) async {
+    requests.add(request);
+    final url = request.url;
+    final path = Uri.decodeComponent(url.path);
+    http.Response json(String body, [int status = 200]) => http.Response(
+      body,
+      status,
+      headers: {'content-type': 'application/json; charset=utf-8'},
+    );
+
+    if (url.host == 'identitytoolkit.googleapis.com') {
+      final body = jsonDecode(request.body) as Map;
+      if (body['password'] != 'secret') {
+        return json('{"error":{"code":400,"message":"INVALID_PASSWORD"}}', 400);
+      }
+      return json(
+        jsonEncode({
+          'idToken': fakeJwt({'email': body['email']}),
+          'refreshToken': 'refresh-1',
+          'localId': 'firebase-uid',
+        }),
+      );
+    }
+    if (url.host == 'api.spendee.com') {
+      spendeeLoginCalled = true;
+      return json('{"is_newly_registered":false,"user_uuid":"user-1"}');
+    }
+    if (url.host == 'securetoken.googleapis.com') {
+      refreshCount++;
+      final token = request.bodyFields['refresh_token'];
+      if (token == 'revoked') {
+        return json('{"error":{"message":"TOKEN_EXPIRED"}}', 400);
+      }
+      final withClaim = spendeeLoginCalled || !claimAfterLogin;
+      return json(
+        jsonEncode({
+          'id_token': fakeJwt({
+            'email': 'test@example.com',
+            if (withClaim) 'user_uuid': 'user-1',
+          }),
+          'refresh_token': 'refresh-$refreshCount',
+        }),
+      );
+    }
+    if (url.host == 'firestore.googleapis.com') {
+      if (path.endsWith('/users/user-1/wallets')) {
+        return json(fixture('wallets.json'));
+      }
+      if (path.endsWith('/users/user-1/categories')) {
+        return json(fixture('categories.json'));
+      }
+      if (path.endsWith('/currencies/CZK')) {
+        return json(fixture('currency_czk.json'));
+      }
+      if (path.endsWith(':runQuery')) {
+        for (final e in queryResponses.entries) {
+          if ('${request.url.path} ${request.body}'.contains(e.key)) {
+            return json(e.value);
+          }
+        }
+        return json(fixture('run_query_empty.json'));
+      }
+      if (path.endsWith(':commit')) return json(fixture('commit_ok.json'));
+    }
+    return json('{"error":{"message":"not found: $url"}}', 404);
+  }
+}
