@@ -60,3 +60,8 @@ tool/spendee/out/
 
 # Ledger CLI build output (tool/ledger.cmd)
 packages/spundee_ledger/build/
+
+# Entry workspace local state (TREK-73)
+entry/.tmp/
+entry/.claude/settings.local.json
+entry/CLAUDE.local.md
