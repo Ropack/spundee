@@ -53,8 +53,9 @@ Code is always reviewed by a different session than the one that wrote it.
 1. **Implement** — the author session opens the PR, writes a `Handoff:` comment and tags the
    task `needs-review`.
 2. **Review** — a new session in the reviewer role reads the task, its comments and the PR
-   diff (and runs `/code-review`), then writes a `Review:` comment with findings and sets the
-   tag to `approved` or `changes-requested`. The reviewer does not fix the code.
+   diff (and runs `/code-review`), then writes a `Review:` comment with the findings and the
+   full SHA of the reviewed PR head (`gh pr view <n> --json headRefOid`), and sets the tag to
+   `approved` or `changes-requested`. The reviewer does not fix the code.
 3. **Rework** — on `changes-requested`, a new session takes the task, addresses the relevant
    findings on the same branch, writes a `Rework:` comment (what was fixed, what was declined
    and why) and tags `needs-review` again. Repeat from step 2.
@@ -63,7 +64,9 @@ Code is always reviewed by a different session than the one that wrote it.
    All of these must hold:
    - a reviewer session (not the author) tagged the task `approved`, with no later rework
      waiting for review;
-   - CI is green (`gh pr checks <n>`);
+   - the PR head is the approved commit: the SHA in the `Review:` comment, or that commit
+     followed only by clean merges of `main`;
+   - CI is green on the PR head (`gh pr checks <n>`);
    - the PR is mergeable: no conflicts, and the branch is up to date with `main` (branch
      protection is strict);
    - the task has no open TBDs and no owner decision waiting;
@@ -71,11 +74,15 @@ Code is always reviewed by a different session than the one that wrote it.
      the shared Flutter SDK, repository or CI settings, anything else hard to undo).
 
    When the branch is behind `main` (`mergeStateStatus` is `BEHIND`), run
-   `gh pr update-branch <n>` and wait for CI.
+   `gh pr update-branch <n>` and wait for CI. A merge of `main` with no other changes (no
+   conflict resolution, no extra edits) keeps the approval. Any other new commit, including a
+   CI fix or a conflict resolution, needs a new review: tag the task `needs-review`. The
+   `orchestrate` skill lists the commands that check this.
 
    Then the session that sees the approval (usually the orchestrator) runs
-   `gh pr merge <n> --merge`, sets the task `completed` with a `Merged:` comment, and removes
-   the task's worktree (junction first, see *Worktrees and Trekker*) and branch.
+   `gh pr merge <n> --merge --match-head-commit <head-sha>` with the head it has just checked,
+   sets the task `completed` with a `Merged:` comment, and removes the task's worktree
+   (junction first, see *Worktrees and Trekker*) and branch.
 
    Ask the owner only when a `changes-requested` loop stalls, CI fails and the fix is not
    obvious, the PR has conflicts that need a judgement call, an owner decision or TBD is open,

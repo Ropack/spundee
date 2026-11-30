@@ -44,7 +44,9 @@ Option 2. A PR is merged without asking the owner when all of these hold:
 
 - A reviewer session other than the author tagged the Trekker task `approved`
   (and no later `Rework:` comment is waiting for review).
-- CI is green (`gh pr checks <n>`).
+- The PR head is the approved commit: the full SHA recorded in the `Review:` comment, or that
+  commit followed only by clean merges of `main`.
+- CI is green on the PR head (`gh pr checks <n>`).
 - The PR is mergeable: no conflicts, and the branch is up to date with `main` (branch
   protection is strict).
 - The task has no open TBDs and no owner decision waiting (for example an open
@@ -52,10 +54,12 @@ Option 2. A PR is merged without asking the owner when all of these hold:
 - The change is not risky (see below).
 
 When the branch is behind `main` (`BEHIND`), the merging session runs
-`gh pr update-branch <n>` and waits for CI.
+`gh pr update-branch <n>` and waits for CI. A merge of `main` with no other changes (no
+conflict resolution, no extra edits) keeps the approval. Any other new commit needs a new
+review.
 
 Then the session that sees the approval (usually the orchestrator) runs
-`gh pr merge <n> --merge`, sets the Trekker task `completed` with a short `Merged:` comment,
+`gh pr merge <n> --merge --match-head-commit <head-sha>`, sets the Trekker task `completed` with a short `Merged:` comment,
 and removes the task's worktree and branch.
 
 The owner is asked only when:
@@ -74,6 +78,8 @@ The owner is asked only when:
   and problems only.
 - The reviewer session and CI are the only quality gate for ordinary changes, so reviews must
   stay thorough and verdicts honest.
+- Approval covers a specific commit. A fix pushed after approval, however small, costs another
+  review. Updating a branch from `main` does not.
 - `docs/WORKFLOW.md` and the `orchestrate` skill describe the rule. The broader skill rework
   for role-based sessions stays in TREK-15.
 - Revisit if an automatically merged PR causes a problem that the owner would have caught.
