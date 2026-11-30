@@ -11,7 +11,8 @@ before implementation, and each confirmed decision gets a decision record in
 - **Feature-first structure**, thin UI, logic in testable Dart classes.
 - **Money is integers.** Amounts are stored in haléře (1/100 CZK) as `int`. Never `double`.
 - **Single currency (CZK)** for now. All formatting goes through one `Money` formatter so
-  multi-currency can be added later.
+  multi-currency can be added later. Foreign-currency payments are stored converted to CZK at
+  the day's rate, keeping the original amount and currency for reference (TREK-49).
 - **English only.** No localization framework yet; keep user-facing strings in the widget layer
   (not scattered in logic) to ease later extraction.
 
@@ -57,6 +58,10 @@ Conflict policy (initial proposal): last-write-wins per record by `updatedAt`.
 Refined in the sync design task.
 
 ## Core domain (first cut)
+
+Superseded in part by the scope in [ADR-0002](decisions/0002-product-scope.md): the model also
+needs review status, splits, transaction source, external ids (Spendee, bank) and wallet
+membership. The full model is designed in TREK-16.
 
 - **Wallet** — a place money lives (cash, bank account, card). Has a starting balance.
 - **Category** — income or expense; icon + color; optional parent (sub-categories).
