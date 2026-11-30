@@ -1,4 +1,4 @@
-# ADR-0005: Claude chat as the engine for voice and photo entry
+# ADR-0006: Claude chat as the engine for voice and photo entry
 
 - **Status**: Accepted
 - **Date**: 2026-11-30
@@ -27,11 +27,13 @@ missing ones.
 ## Related decisions
 
 - ADR-0001 — consistent with; this decision is recorded as required there.
-- ADR-0002 (product scope, PR open) — refines; AI-assisted entry stays in scope, this record
+- ADR-0002 (product scope) — refines; AI-assisted entry stays in scope, this record
   decides how the first version is delivered.
-- ADR-0003 (role-based sessions, PR open) — consistent with; entry sessions are a new, separate
+- ADR-0003 (role-based sessions) — consistent with; entry sessions are a new, separate
   kind of session that does no development work and is not part of the task workflow.
-- ADR-0004 (pin Flutter version, PR open) — unrelated.
+- ADR-0004 (pin Flutter version) — unrelated.
+- ADR-0005 (Spendee integration via Firestore) — consistent with; the ledger tools use the
+  Spendee access path decided there.
 
 ## Options considered
 

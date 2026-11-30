@@ -36,4 +36,8 @@ Not needed for local implementation details that are easy to change and affect o
 | ADR | Title | Status |
 |---|---|---|
 | [0001](0001-record-decisions-as-adrs.md) | Record important decisions as ADRs | Accepted |
-| [0005](0005-claude-chat-as-entry-engine.md) | Claude chat as the engine for voice and photo entry | Accepted |
+| [0002](0002-product-scope.md) | Product scope after the owner brainstorm | Accepted |
+| [0003](0003-role-based-sessions-and-review.md) | Role-based sessions with independent review | Accepted |
+| [0004](0004-pin-flutter-version.md) | Pin the Flutter version and upgrade it explicitly | Accepted |
+| [0005](0005-spendee-integration-via-firestore.md) | Integrate with Spendee through its Firestore backend | Accepted |
+| [0006](0006-claude-chat-as-entry-engine.md) | Claude chat as the engine for voice and photo entry | Accepted |

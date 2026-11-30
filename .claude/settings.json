@@ -47,14 +47,14 @@
     ]
   },
   "extraKnownMarketplaces": {
-    "trekker-marketplace": {
+    "trekker": {
       "source": {
         "source": "github",
-        "repo": "obsfx/trekker-claude-code"
+        "repo": "obsfx/trekker"
       }
     }
   },
   "enabledPlugins": {
-    "trekker@trekker-marketplace": true
+    "trekker@trekker": true
   }
 }
