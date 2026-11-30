@@ -239,6 +239,24 @@ class FirestoreClient {
     ]);
   }
 
+  /// Reads several documents (paths relative to the documents root) in one
+  /// request. Missing documents are left out.
+  Future<List<Map<String, Object?>>> batchGet(List<String> paths) async {
+    final response = await _http.post(
+      Uri.parse('$_firestoreBase/$spendeeDatabase/documents:batchGet'),
+      headers: _headers,
+      body: jsonEncode({
+        'documents': [for (final p in paths) '$spendeeDocuments/$p'],
+      }),
+    );
+    _check(response, 'read_failed', decode: false);
+    final rows = jsonDecode(response.body) as List<Object?>;
+    return _documents([
+      for (final row in rows)
+        if (row is Map) ?row['found'],
+    ]);
+  }
+
   /// Applies [writes] atomically.
   Future<void> commit(List<Map<String, Object?>> writes) async {
     final response = await _http.post(

@@ -130,7 +130,6 @@ class LedgerTransaction {
     required this.timezoneOffsetSeconds,
     this.categoryId,
     this.note,
-    this.batch,
   });
 
   final String id;
@@ -150,10 +149,6 @@ class LedgerTransaction {
   /// Offset of the local time zone the transaction was entered in.
   final int timezoneOffsetSeconds;
   final String? note;
-
-  /// Batch marker written by this tool, `null` for transactions created
-  /// elsewhere.
-  final String? batch;
 
   TransactionRef get ref => TransactionRef(walletId: walletId, id: id);
 }
@@ -201,14 +196,11 @@ abstract interface class LedgerAdapter {
     String? walletId,
   });
 
-  /// Transactions carrying the batch marker [batch].
-  Future<List<LedgerTransaction>> batchTransactions(String batch);
+  /// The transactions of [refs] that still exist, in the order of [refs].
+  Future<List<LedgerTransaction>> find(List<TransactionRef> refs);
 
-  /// Creates all [transactions] atomically, each marked with [batch].
-  Future<List<LedgerTransaction>> create(
-    List<NewTransaction> transactions, {
-    required String batch,
-  });
+  /// Creates all [transactions] atomically and returns them with their ids.
+  Future<List<LedgerTransaction>> create(List<NewTransaction> transactions);
 
   /// Deletes all [refs] atomically. Fails if any of them does not exist.
   Future<void> delete(List<TransactionRef> refs);

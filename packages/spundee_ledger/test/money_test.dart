@@ -38,10 +38,13 @@ void main() {
     expect(decimalToMinor('-0.005'), -1);
   });
 
-  test('multiplyMinor rounds to 8 decimals', () {
-    // Observed in the web app: -150 CZK at 0.04463692 USD/CZK = -6.695538.
-    expect(multiplyMinor(-15000, '0.04463692'), '-6.695538');
-    expect(multiplyMinor(-4200, '0.04463692'), '-1.87475064');
-    expect(multiplyMinor(1, '0.123456789'), '0.00123457');
+  test('divideMinor and reciprocal round to 8 decimals', () {
+    // Spendee's currencies/CZK has usdExchangeRate = CZK per USD.
+    expect(reciprocal('22.4'), '0.04464286');
+    expect(divideMinor(-15000, '22.4'), '-6.69642857');
+    expect(divideMinor(100000, '25'), '40');
+    expect(divideMinor(1, '3'), '0.00333333');
+    expect(divideMinor(2, '3'), '0.00666667');
+    expect(() => reciprocal('0'), throwsA(isA<LedgerException>()));
   });
 }

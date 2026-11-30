@@ -56,12 +56,31 @@ int decimalToMinor(String value) {
   return _rescale(d.mantissa, d.scale, 2).toInt();
 }
 
-/// `minor / 100 * rate`, rounded half away from zero to [scale] decimals and
-/// formatted without trailing zeros. Used for Spendee's `usdValue.amount`.
-String multiplyMinor(int minor, String rate, {int scale = 8}) {
-  final r = _Decimal.parse(rate);
-  final product = BigInt.from(minor) * r.mantissa;
-  return _trim(_formatScaled(_rescale(product, 2 + r.scale, scale), scale));
+/// `minor / 100 / divisor`, rounded half away from zero to [scale] decimals
+/// and formatted without trailing zeros. Used for Spendee's
+/// `usdValue.amount` (amount divided by the currency's `usdExchangeRate`).
+String divideMinor(int minor, String divisor, {int scale = 8}) =>
+    _divide(BigInt.from(minor), 2, divisor, scale);
+
+/// `1 / value`, rounded to [scale] decimals. Used for Spendee's
+/// `usdValue.exchangeRate`.
+String reciprocal(String value, {int scale = 8}) =>
+    _divide(BigInt.one, 0, value, scale);
+
+String _divide(BigInt mantissa, int mantissaScale, String divisor, int scale) {
+  final d = _Decimal.parse(divisor);
+  if (d.mantissa == BigInt.zero) {
+    throw LedgerException('invalid_decimal', 'Division by zero.');
+  }
+  // (m / 10^ms) / (dm / 10^ds) * 10^scale = m * 10^(ds + scale) / (dm * 10^ms)
+  final numerator = mantissa * BigInt.from(10).pow(d.scale + scale);
+  final denominator = d.mantissa * BigInt.from(10).pow(mantissaScale);
+  final negative = numerator.isNegative != denominator.isNegative;
+  final n = numerator.abs();
+  final dn = denominator.abs();
+  var q = n ~/ dn;
+  if ((n % dn) * BigInt.two >= dn) q += BigInt.one;
+  return _trim(_formatScaled(negative ? -q : q, scale));
 }
 
 BigInt _rescale(BigInt mantissa, int fromScale, int toScale) {

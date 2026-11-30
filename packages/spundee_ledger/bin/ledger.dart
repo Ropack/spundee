@@ -9,8 +9,12 @@ import 'package:spundee_ledger/spundee_ledger.dart';
 /// contract.
 Future<void> main(List<String> arguments) async {
   final client = http.Client();
+  final home = FileTokenStore.defaultHome(Platform.environment);
   final cli = LedgerCli(
     backend: SpendeeBackend(client, FileTokenStore.defaultLocation()),
+    journal: FileBatchJournal(
+      Directory('$home${Platform.pathSeparator}batches'),
+    ),
     io: CliIo(
       environment: Platform.environment,
       readFile: (path) => File(path).readAsString(),

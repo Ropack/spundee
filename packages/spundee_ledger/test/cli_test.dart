@@ -13,6 +13,7 @@ class Harness {
     : store = MemoryTokenStore(token) {
     cli = LedgerCli(
       backend: SpendeeBackend(fake.client, store),
+      journal: journal,
       io: CliIo(
         environment: env,
         readFile: (path) async => files[path] ?? (throw StateError(path)),
@@ -27,6 +28,7 @@ class Harness {
   }
 
   final fake = FakeSpendee();
+  final journal = MemoryBatchJournal();
   final MemoryTokenStore store;
   late final LedgerCli cli;
   final lines = <String>[];
@@ -150,7 +152,6 @@ void main() {
         'date': '2026-11-29',
         'time': '12:00',
         'madeAt': '2026-11-29T11:00:00.000Z',
-        'batch': 'b20261130-120000-abcd',
       });
       expect(txs.last['time'], '17:23');
     });
@@ -175,14 +176,6 @@ void main() {
         '2026-12-01',
       ]);
       expect(errorOf(out)['code'], 'invalid_date');
-    });
-
-    test('by batch', () async {
-      final h = Harness();
-      h.fake.queryResponses['spundeeBatch'] = fixture('run_query_empty.json');
-      final (code, out) = await h.run(['list', '--batch', 'b1']);
-      expect(code, 0);
-      expect(out['count'], 0);
     });
   });
 
@@ -228,7 +221,27 @@ void main() {
       expect(out['batch'], 'trip-1');
       expect(listOf(out, 'transactions').first['id'], isNotEmpty);
       expect(h.fake.commits, hasLength(1));
-      expect(jsonEncode(h.fake.commits.single), contains('"trip-1"'));
+      final record = h.journal.records['trip-1']!;
+      expect(record.userId, 'user-1');
+      expect(record.transactions, listOf(out, 'transactions'));
+
+      h.stdinText = input;
+      final (again, error) = await h.run([
+        'create',
+        '--file',
+        '-',
+        '--batch',
+        'trip-1',
+      ]);
+      expect(again, 1);
+      expect(errorOf(error)['code'], 'batch_exists');
+      expect(h.fake.commits, hasLength(1));
+    });
+
+    test('dry run does not touch the journal', () async {
+      final h = Harness()..files['in.json'] = input;
+      await h.run(['create', '--file', 'in.json', '--dry-run']);
+      expect(h.journal.records, isEmpty);
     });
 
     test('accepts a single object with --wallet', () async {
@@ -318,52 +331,117 @@ void main() {
     });
   });
 
-  test('delete resolves the wallet and deletes the ids', () async {
-    final h = Harness();
-    final (code, out) = await h.run([
-      'delete',
-      '--wallet',
-      'Hotovost',
-      '--id',
-      'tx-1',
-      '--id',
-      'tx-2',
-    ]);
-    expect(code, 0);
-    expect(out['count'], 2);
-    final writes = h.fake.commits.single['writes']! as List;
-    expect(writes, hasLength(2));
-  });
-
-  group('undo-batch', () {
-    test('deletes only transactions carrying the marker', () async {
+  group('delete', () {
+    test('resolves the wallet and deletes the ids', () async {
       final h = Harness();
-      h.fake.queryResponses['wallet-cash:'] = fixture(
-        'run_query_transactions.json',
-      );
-      h.fake.queryResponses['b20261130-120000-abcd'] = fixture(
-        'run_query_transactions.json',
-      );
+      h.fake.existing.addAll(['tx-1', 'tx-2']);
       final (code, out) = await h.run([
-        'undo-batch',
-        '--batch',
-        'b20261130-120000-abcd',
+        'delete',
+        '--wallet',
+        'Hotovost',
+        '--id',
+        'tx-1',
+        '--id',
+        'tx-2',
       ]);
       expect(code, 0, reason: h.lines.single);
-      // The fixture returns tx-1 (no marker) and tx-2 (marker) for each of
-      // the two wallets; only the marked ones are deleted.
-      final deleted = listOf(out, 'deleted');
-      expect(deleted.map((t) => t['id']), ['tx-2', 'tx-2']);
+      expect(out['count'], 2);
       final writes = h.fake.commits.single['writes']! as List;
       expect(writes, hasLength(2));
     });
 
-    test('dry run deletes nothing; empty batch is fine', () async {
+    test('reports missing ids and deletes nothing', () async {
       final h = Harness();
-      final (code, out) = await h.run(['undo-batch', 'b-none', '--dry-run']);
-      expect(code, 0);
-      expect(out['count'], 0);
+      h.fake.existing.add('tx-1');
+      final (code, out) = await h.run([
+        'delete',
+        '--wallet',
+        'Hotovost',
+        '--id',
+        'tx-1',
+        '--id',
+        'gone',
+      ]);
+      expect(code, 1);
+      expect(errorOf(out)['code'], 'not_found');
+      expect(errorOf(out)['details'], ['gone']);
       expect(h.fake.commits, isEmpty);
+    });
+  });
+
+  group('batches', () {
+    const input =
+        '[{"wallet": "Hotovost", "category": "cat-food", "amount": 1, '
+        '"date": "2026-11-30"}, {"wallet": "Hotovost", "category": '
+        '"cat-food", "amount": 2, "date": "2026-11-30"}]';
+
+    Future<(Harness, List<String>)> created() async {
+      final h = Harness()..files['in.json'] = input;
+      final (_, out) = await h.run([
+        'create',
+        '--file',
+        'in.json',
+        '--batch',
+        'b1',
+      ]);
+      final ids = [
+        for (final t in listOf(out, 'transactions')) t['id']! as String,
+      ];
+      return (h, ids);
+    }
+
+    test('list --batch shows what still exists', () async {
+      final (h, ids) = await created();
+      h.fake.existing.add(ids.first);
+      final (code, out) = await h.run(['list', '--batch', 'b1']);
+      expect(code, 0, reason: h.lines.single);
+      expect(listOf(out, 'transactions').single['id'], ids.first);
+      expect(listOf(out, 'missing').single['id'], ids.last);
+    });
+
+    test('undo-batch deletes the remaining transactions once', () async {
+      final (h, ids) = await created();
+      h.fake.existing.add(ids.first);
+      var (code, out) = await h.run([
+        'undo-batch',
+        '--batch',
+        'b1',
+        '--dry-run',
+      ]);
+      expect(code, 0, reason: h.lines.single);
+      expect(h.fake.commits, hasLength(1), reason: 'only the create');
+      expect(h.journal.records['b1']!.undoneAt, isNull);
+
+      (code, out) = await h.run(['undo-batch', '--batch', 'b1']);
+      expect(code, 0, reason: h.lines.single);
+      expect(listOf(out, 'deleted').single['id'], ids.first);
+      expect(listOf(out, 'alreadyGone').single['id'], ids.last);
+      final deletes = h.fake.commits.last['writes']! as List;
+      expect(deletes, hasLength(1));
+      expect(h.journal.records['b1']!.undoneAt, isNotNull);
+
+      final (_, listed) = await h.run(['batches']);
+      final batch = listOf(listed, 'batches').single;
+      expect(batch['batch'], 'b1');
+      expect(batch['count'], 2);
+      expect(batch['undoneAt'], isNotNull);
+    });
+
+    test('unknown batch and foreign account are refused', () async {
+      final (h, _) = await created();
+      var (code, out) = await h.run(['undo-batch', 'nope']);
+      expect(code, 1);
+      expect(errorOf(out)['code'], 'unknown_batch');
+      final record = h.journal.records['b1']!;
+      h.journal.records['b1'] = BatchRecord(
+        batch: 'b1',
+        createdAt: record.createdAt,
+        userId: 'someone-else',
+        transactions: record.transactions,
+      );
+      (code, out) = await h.run(['undo-batch', 'b1']);
+      expect(errorOf(out)['code'], 'wrong_account');
+      expect(h.fake.commits, hasLength(1));
     });
   });
 }

@@ -2,6 +2,7 @@
 /// without `dart:io`, so it can be used by the app, the CLI and a server.
 library;
 
+export 'src/batch_journal.dart';
 export 'src/cli.dart' show LedgerBackend;
 export 'src/ledger.dart';
 export 'src/local_time.dart';

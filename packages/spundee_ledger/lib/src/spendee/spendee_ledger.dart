@@ -6,10 +6,6 @@ import '../money.dart';
 import 'firestore_values.dart';
 import 'spendee_api.dart';
 
-/// Name of the Firestore field holding the batch marker on transactions
-/// created by this tool. Spendee ignores unknown fields.
-const batchField = 'spundeeBatch';
-
 /// [LedgerAdapter] for Spendee, using its Firestore backend over REST
 /// (ADR-0005). Documents are written in the Spendee web app's shape.
 class SpendeeLedger implements LedgerAdapter {
@@ -76,26 +72,24 @@ class SpendeeLedger implements LedgerAdapter {
   }
 
   @override
-  Future<List<LedgerTransaction>> batchTransactions(String batch) async {
-    final result = <LedgerTransaction>[];
-    for (final wallet in await wallets()) {
-      final docs = await _fs.runQuery('users/$_user/wallets/${wallet.id}', {
-        'from': [
-          {'collectionId': 'transactions'},
-        ],
-        'where': _fieldFilter(batchField, 'EQUAL', batch),
-      });
-      result.addAll(docs.map(_transactionFrom));
-    }
-    result.sort((a, b) => a.madeAt.compareTo(b.madeAt));
-    return result;
+  Future<List<LedgerTransaction>> find(List<TransactionRef> refs) async {
+    if (refs.isEmpty) return const [];
+    final docs = await _fs.batchGet([
+      for (final ref in refs) _txPath(ref.walletId, ref.id),
+    ]);
+    final byName = {for (final d in docs) d['name']: d};
+    return [
+      for (final ref in refs)
+        if (byName['$spendeeDocuments/${_txPath(ref.walletId, ref.id)}']
+            case final doc?)
+          _transactionFrom(doc),
+    ];
   }
 
   @override
   Future<List<LedgerTransaction>> create(
-    List<NewTransaction> transactions, {
-    required String batch,
-  }) async {
+    List<NewTransaction> transactions,
+  ) async {
     if (transactions.isEmpty) return const [];
     if (transactions.length > 400) {
       throw LedgerException(
@@ -116,7 +110,9 @@ class SpendeeLedger implements LedgerAdapter {
         );
       }
       _requireWritable(wallet);
-      final rate = rates[wallet.currency] ??= await _usdRate(wallet.currency);
+      // `usdExchangeRate` is units of the currency per 1 USD; the web app
+      // stores its reciprocal and divides the amount by it.
+      final perUsd = rates[wallet.currency] ??= await _usdRate(wallet.currency);
       final id = _newId();
       final amount = formatMinor(tx.amountMinor);
       final fields = <String, Object?>{
@@ -125,8 +121,8 @@ class SpendeeLedger implements LedgerAdapter {
         if (tx.note != null && tx.note!.isNotEmpty) 'note': tx.note,
         'amount': amount,
         'usdValue': {
-          'exchangeRate': rate,
-          'amount': multiplyMinor(tx.amountMinor, rate),
+          'exchangeRate': reciprocal(perUsd),
+          'amount': divideMinor(tx.amountMinor, perUsd),
         },
         'madeAt': tx.madeAt.toUtc(),
         'madeAtTimezone': pragueTimeZone,
@@ -134,7 +130,6 @@ class SpendeeLedger implements LedgerAdapter {
         'path': {'user': _user, 'wallet': wallet.id, 'transaction': id},
         'author': _user,
         'modelVersion': 1,
-        batchField: batch,
       };
       writes.add({
         'update': {
@@ -156,7 +151,6 @@ class SpendeeLedger implements LedgerAdapter {
           madeAt: tx.madeAt.toUtc(),
           timezoneOffsetSeconds: tx.timezoneOffsetSeconds,
           note: tx.note,
-          batch: batch,
         ),
       );
     }
@@ -179,7 +173,8 @@ class SpendeeLedger implements LedgerAdapter {
       _requireWritable(wallet);
     }
     // Like the web app: a plain delete of the transaction document. Spendee
-    // itself records deletions in users/{u}/deletedDocuments.
+    // itself records deletions in users/{u}/deletedDocuments. Firestore
+    // answers 403 (not 404) when a document is already gone.
     await _fs.commit([
       for (final ref in refs)
         {
@@ -273,7 +268,6 @@ LedgerTransaction _transactionFrom(Map<String, Object?> doc) {
     timezoneOffsetSeconds:
         f['madeAtTimezoneOffset'] as int? ?? pragueOffsetSeconds(madeAt),
     note: f['note'] as String?,
-    batch: f[batchField] as String?,
   );
 }
 

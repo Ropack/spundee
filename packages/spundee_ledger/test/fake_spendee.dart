@@ -36,6 +36,9 @@ class FakeSpendee {
   bool spendeeLoginCalled = false;
   int refreshCount = 0;
 
+  /// Transaction ids (in wallet-cash) that `:batchGet` reports as found.
+  final existing = <String>{};
+
   /// Response for `:runQuery` calls, keyed by a substring of the body.
   final queryResponses = <String, String>{};
 
@@ -115,6 +118,23 @@ class FakeSpendee {
         return json(fixture('run_query_empty.json'));
       }
       if (path.endsWith(':commit')) return json(fixture('commit_ok.json'));
+      if (path.endsWith(':batchGet')) {
+        final names = (jsonDecode(request.body) as Map)['documents'] as List;
+        final template =
+            ((jsonDecode(fixture('run_query_transactions.json')) as List).first
+                    as Map)['document']
+                as Map;
+        return json(
+          jsonEncode([
+            for (final name in names.cast<String>())
+              existing.contains(name.split('/').last)
+                  ? {
+                      'found': {...template, 'name': name},
+                    }
+                  : {'missing': name},
+          ]),
+        );
+      }
     }
     return json('{"error":{"message":"not found: $url"}}', 404);
   }

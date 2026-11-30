@@ -2,4 +2,5 @@
 library;
 
 export 'src/cli.dart';
+export 'src/file_batch_journal.dart';
 export 'src/file_token_store.dart';

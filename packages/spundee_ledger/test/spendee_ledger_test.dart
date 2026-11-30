@@ -143,76 +143,85 @@ void main() {
         'tx-1',
       ], reason: 'sorted by madeAt');
       expect(txs.first.amount, '-42.5');
-      expect(txs.first.batch, 'b20261130-120000-abcd');
       expect(txs.last.note, 'Test oběd');
       expect(txs.last.walletId, 'wallet-cash');
     });
 
-    test(
-      'creates transactions in the web app shape with a batch marker',
-      () async {
-        final created = await ledger.create([
-          NewTransaction(
-            walletId: 'wallet-cash',
-            categoryId: 'cat-food',
-            amountMinor: -15000,
-            madeAt: DateTime.utc(2026, 11, 30, 11),
-            timezoneOffsetSeconds: 3600,
-            note: 'Oběd',
-          ),
-          NewTransaction(
-            walletId: 'wallet-cash',
-            categoryId: 'cat-salary',
-            amountMinor: 100000,
-            madeAt: DateTime.utc(2026, 11, 30, 11),
-            timezoneOffsetSeconds: 3600,
-          ),
-        ], batch: 'b1');
-        expect(created.map((t) => t.id), ['new-1', 'new-2']);
-        expect(fake.commits, hasLength(1), reason: 'one atomic commit');
-        final writes = fake.commits.single['writes'] as List;
-        final first = writes.first as Map;
-        expect(
-          at(first, ['update', 'name']),
-          'projects/spendee-app/databases/(default)/documents/users/user-1/'
-          'wallets/wallet-cash/transactions/new-1',
-        );
-        expect(first['currentDocument'], {'exists': false});
-        expect(first['updateTransforms'], [
-          {'fieldPath': 'updatedAt', 'setToServerValue': 'REQUEST_TIME'},
-        ]);
-        final fields = at(first, ['update', 'fields']) as Map;
-        expect(fields['type'], {'stringValue': 'regular'});
-        expect(fields['amount'], {'stringValue': '-150'});
-        expect(fields['note'], {'stringValue': 'Oběd'});
-        expect(fields['madeAt'], {
-          'timestampValue': '2026-11-30T11:00:00.000Z',
-        });
-        expect(fields['madeAtTimezone'], {'stringValue': 'Europe/Prague'});
-        expect(fields['madeAtTimezoneOffset'], {'integerValue': '3600'});
-        expect(fields['modelVersion'], {'integerValue': '1'});
-        expect(fields['author'], {'stringValue': 'user-1'});
-        expect(fields['spundeeBatch'], {'stringValue': 'b1'});
-        expect(fields['usdValue'], {
-          'mapValue': {
-            'fields': {
-              'exchangeRate': {'stringValue': '0.04463692'},
-              'amount': {'stringValue': '-6.695538'},
-            },
+    test('creates transactions in exactly the web app shape', () async {
+      final created = await ledger.create([
+        NewTransaction(
+          walletId: 'wallet-cash',
+          categoryId: 'cat-food',
+          amountMinor: -15000,
+          madeAt: DateTime.utc(2026, 11, 30, 11),
+          timezoneOffsetSeconds: 3600,
+          note: 'Oběd',
+        ),
+        NewTransaction(
+          walletId: 'wallet-cash',
+          categoryId: 'cat-salary',
+          amountMinor: 100000,
+          madeAt: DateTime.utc(2026, 11, 30, 11),
+          timezoneOffsetSeconds: 3600,
+        ),
+      ]);
+      expect(created.map((t) => t.id), ['new-1', 'new-2']);
+      expect(fake.commits, hasLength(1), reason: 'one atomic commit');
+      final writes = fake.commits.single['writes'] as List;
+      final first = writes.first as Map;
+      expect(
+        at(first, ['update', 'name']),
+        'projects/spendee-app/databases/(default)/documents/users/user-1/'
+        'wallets/wallet-cash/transactions/new-1',
+      );
+      expect(first['currentDocument'], {'exists': false});
+      expect(first['updateTransforms'], [
+        {'fieldPath': 'updatedAt', 'setToServerValue': 'REQUEST_TIME'},
+      ]);
+      final fields = at(first, ['update', 'fields']) as Map;
+      expect(fields['type'], {'stringValue': 'regular'});
+      expect(fields['amount'], {'stringValue': '-150'});
+      expect(fields['note'], {'stringValue': 'Oběd'});
+      expect(fields['madeAt'], {'timestampValue': '2026-11-30T11:00:00.000Z'});
+      expect(fields['madeAtTimezone'], {'stringValue': 'Europe/Prague'});
+      expect(fields['madeAtTimezoneOffset'], {'integerValue': '3600'});
+      expect(fields['modelVersion'], {'integerValue': '1'});
+      expect(fields['author'], {'stringValue': 'user-1'});
+      // Spendee's security rules reject any field the web app does not
+      // write (verified: HTTP 403), so the set of fields is fixed.
+      expect(fields.keys.toSet(), {
+        'type',
+        'category',
+        'note',
+        'amount',
+        'usdValue',
+        'madeAt',
+        'madeAtTimezone',
+        'madeAtTimezoneOffset',
+        'path',
+        'author',
+        'modelVersion',
+      });
+      expect(fields['usdValue'], {
+        'mapValue': {
+          'fields': {
+            // 1 / 22.4 and -150 / 22.4, rounded to 8 decimals.
+            'exchangeRate': {'stringValue': '0.04464286'},
+            'amount': {'stringValue': '-6.69642857'},
           },
-        });
-        expect(at(fields, ['path', 'mapValue', 'fields', 'transaction']), {
-          'stringValue': 'new-1',
-        });
-        final second = at(writes.last, ['update', 'fields']) as Map;
-        expect(
-          second.containsKey('note'),
-          isFalse,
-          reason: 'empty fields are omitted',
-        );
-        expect(second['amount'], {'stringValue': '1000'});
-      },
-    );
+        },
+      });
+      expect(at(fields, ['path', 'mapValue', 'fields', 'transaction']), {
+        'stringValue': 'new-1',
+      });
+      final second = at(writes.last, ['update', 'fields']) as Map;
+      expect(
+        second.containsKey('note'),
+        isFalse,
+        reason: 'empty fields are omitted',
+      );
+      expect(second['amount'], {'stringValue': '1000'});
+    });
 
     test('refuses to write to a bank wallet', () async {
       await expectLater(
@@ -224,7 +233,7 @@ void main() {
             madeAt: DateTime.utc(2026, 11, 30),
             timezoneOffsetSeconds: 3600,
           ),
-        ], batch: 'b1'),
+        ]),
         throwsA(
           isA<LedgerException>().having(
             (e) => e.code,
@@ -261,22 +270,22 @@ void main() {
       expect(writes, hasLength(2));
     });
 
-    test('finds a batch by its marker in every wallet', () async {
-      fake.queryResponses['"b20261130-120000-abcd"'] = fixture(
-        'run_query_transactions.json',
-      );
-      await ledger.batchTransactions('b20261130-120000-abcd');
-      expect(fake.queries, hasLength(2));
-      final where = at(jsonDecode(fake.queries.first.body), [
-        'structuredQuery',
-        'where',
+    test('finds existing transactions with one batchGet', () async {
+      fake.existing.add('tx-1');
+      final found = await ledger.find([
+        const TransactionRef(walletId: 'wallet-cash', id: 'tx-1'),
+        const TransactionRef(walletId: 'wallet-cash', id: 'gone'),
       ]);
-      expect(where, {
-        'fieldFilter': {
-          'field': {'fieldPath': 'spundeeBatch'},
-          'op': 'EQUAL',
-          'value': {'stringValue': 'b20261130-120000-abcd'},
-        },
+      expect(found.map((t) => t.id), ['tx-1']);
+      final request = fake.requests.single;
+      expect(request.url.path, endsWith('/documents:batchGet'));
+      expect(jsonDecode(request.body), {
+        'documents': [
+          'projects/spendee-app/databases/(default)/documents/users/user-1/'
+              'wallets/wallet-cash/transactions/tx-1',
+          'projects/spendee-app/databases/(default)/documents/users/user-1/'
+              'wallets/wallet-cash/transactions/gone',
+        ],
       });
     });
 
