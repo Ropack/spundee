@@ -8,7 +8,7 @@
   see TREK-33 comment): network requests observed in a browser, the web app's public JavaScript
   bundles read for endpoints and document shapes, then a standalone proof of concept
   ([`tool/spendee/spendee-poc.ps1`](../../tool/spendee/spendee-poc.ps1)).
-- **Decision**: [ADR-0005](../decisions/0005-spendee-integration-via-firestore.md) (Proposed).
+- **Decision**: [ADR-0005](../decisions/0005-spendee-integration-via-firestore.md) (Accepted).
 
 ## Summary
 

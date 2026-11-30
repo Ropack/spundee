@@ -1,6 +1,6 @@
 # ADR-0005: Integrate with Spendee through its Firestore backend
 
-- **Status**: Proposed
+- **Status**: Accepted (owner, 2026-11-30)
 - **Date**: 2026-11-30
 - **Trekker**: TREK-33
 

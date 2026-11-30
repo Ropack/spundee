@@ -36,4 +36,4 @@ Not needed for local implementation details that are easy to change and affect o
 | ADR | Title | Status |
 |---|---|---|
 | [0001](0001-record-decisions-as-adrs.md) | Record important decisions as ADRs | Accepted |
-| [0005](0005-spendee-integration-via-firestore.md) | Integrate with Spendee through its Firestore backend | Proposed |
+| [0005](0005-spendee-integration-via-firestore.md) | Integrate with Spendee through its Firestore backend | Accepted |
