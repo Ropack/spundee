@@ -64,10 +64,14 @@ Code is always reviewed by a different session than the one that wrote it.
    - a reviewer session (not the author) tagged the task `approved`, with no later rework
      waiting for review;
    - CI is green (`gh pr checks <n>`);
-   - the PR is mergeable (no conflicts);
+   - the PR is mergeable: no conflicts, and the branch is up to date with `main` (branch
+     protection is strict);
    - the task has no open TBDs and no owner decision waiting;
    - the change is not risky (destructive data migrations, security or credentials handling,
      the shared Flutter SDK, repository or CI settings, anything else hard to undo).
+
+   When the branch is behind `main` (`mergeStateStatus` is `BEHIND`), run
+   `gh pr update-branch <n>` and wait for CI.
 
    Then the session that sees the approval (usually the orchestrator) runs
    `gh pr merge <n> --merge`, sets the task `completed` with a `Merged:` comment, and removes

@@ -35,18 +35,22 @@ The orchestrator plans and coordinates. It does not implement feature code.
 - **Merge automatically, without asking the user**, when all hold (ADR-0007):
   - the task is tagged `approved` by a reviewer session (not the author), no rework pending;
   - CI is green;
-  - the PR is mergeable (no conflicts);
+  - the PR is mergeable: no conflicts, and the branch is up to date with `main` (branch
+    protection is strict);
   - no open TBDs or owner decisions on the task (`trekker comment list <id>`);
   - the change is not risky (destructive data migration, security/credentials, shared Flutter
     SDK, repository or CI settings, anything hard to undo).
 - Merge steps:
-  1. `gh pr merge <n> --merge` (merge commit, never squash or rebase).
-  2. `trekker task update <id> -s completed` and
+  1. If `mergeStateStatus` is `BEHIND`: `gh pr update-branch <n>` (never `--rebase`), then
+     wait for CI on the new head (`gh pr checks <n> --watch`).
+  2. `gh pr merge <n> --merge` (merge commit, never squash or rebase). If it is rejected because
+     the branch is behind again, repeat from step 1.
+  3. `trekker task update <id> -s completed` and
      `trekker comment add <id> -a orchestrator -c "Merged: PR #<n> merged as <sha>. Task completed."`
-  3. Remove the worktree: `cmd /c rmdir <worktree>\.trekker` first (junction only), then
+  4. Remove the worktree: `cmd /c rmdir <worktree>\.trekker` first (junction only), then
      `git worktree remove <worktree>`; delete the branch locally (`git branch -d <branch>`)
      and on the remote if it still exists.
-  4. `git pull` on `main`, re-check `trekker ready`.
+  5. `git pull` on `main`, re-check `trekker ready`.
 - Ask the user only for: a `changes-requested` loop that stalls, failing CI without an obvious
   fix, conflicts needing judgement, an open owner decision or TBD, or a risky change.
 

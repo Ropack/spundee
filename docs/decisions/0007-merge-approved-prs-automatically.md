@@ -45,10 +45,14 @@ Option 2. A PR is merged without asking the owner when all of these hold:
 - A reviewer session other than the author tagged the Trekker task `approved`
   (and no later `Rework:` comment is waiting for review).
 - CI is green (`gh pr checks <n>`).
-- The PR is mergeable: no conflicts, up to date enough for the required checks.
+- The PR is mergeable: no conflicts, and the branch is up to date with `main` (branch
+  protection is strict).
 - The task has no open TBDs and no owner decision waiting (for example an open
   `Decision:` question or a task blocked on the owner).
 - The change is not risky (see below).
+
+When the branch is behind `main` (`BEHIND`), the merging session runs
+`gh pr update-branch <n>` and waits for CI.
 
 Then the session that sees the approval (usually the orchestrator) runs
 `gh pr merge <n> --merge`, sets the Trekker task `completed` with a short `Merged:` comment,
