@@ -106,6 +106,19 @@ scope, process) is documented as a decision record in [`docs/decisions/`](decisi
   in Trekker, lasting knowledge in `docs/`.
 - CI (GitHub Actions) must be green before merge.
 
+## Upgrading Flutter
+
+The Flutter version is pinned in `pubspec.yaml` (`environment.flutter`) and CI reads it from
+there ([ADR-0004](decisions/0004-pin-flutter-version.md)). New stable releases do not reach CI
+by themselves. To upgrade, create a Trekker task and in its session:
+
+1. `flutter upgrade` (or `git -C C:\dev\flutter checkout <version>` for a specific release).
+   This changes the SDK shared by all worktrees.
+2. Set `environment.flutter` in `pubspec.yaml` to the new exact version (`flutter --version`).
+3. `flutter pub get`, then fix everything `flutter analyze` and `flutter test` report
+   (deprecations, breaking changes; see the Flutter release notes).
+4. Open the PR as usual. After it merges, other open branches rebase onto `main`.
+
 ## Worktrees and Trekker
 
 The Trekker DB lives only in the main checkout (`C:\dev\spundee\.trekker`, gitignored).
