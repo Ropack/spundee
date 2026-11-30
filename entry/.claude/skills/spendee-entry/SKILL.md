@@ -130,18 +130,41 @@ the missing ones.
 
 1. Run `create --file <the same file>` without `--dry-run`. Do not change the file between the
    yes and this call. Let the CLI generate the batch id.
-2. Report: number of transactions written, the **batch id** from the output, and that the
-   batch can be undone ("vrať to" / undo). If the call fails, report the error code and
-   message; a failed create writes nothing (the commit is atomic).
-3. Do not retry a create that returned an unclear result (for example a network error after
-   sending). Run `list --batch <batch>` or a `list` for the dates first, so nothing is written
-   twice.
+2. On success, report: number of transactions written, the **batch id** from the output, and
+   that the batch can be undone ("vrať to" / undo).
+3. On failure, act by error code. **Never run `create` again for the same transactions unless
+   the code below says nothing was written.**
+   - **`write_unknown`**: the outcome is unknown; the transactions may or may not exist. Tell
+     the owner exactly that, with the batch id from `error.details.batch`. Then run
+     `list --batch <batch>` and report its `status` and what exists:
+     - `committed` (all transactions exist): the write went through; report it as written.
+     - `pending` with some or no transactions: say the batch is **incomplete or unknown**, list
+       the transactions that exist and the `missing` ones. Offer to remove the partial result
+       with `undo-batch` (dry run, yes, undo). Only after the undo shows every transaction
+       deleted or `alreadyGone` may you offer to create the missing ones again, as a new batch
+       with a new duplicate check, preview and yes.
+     - If `list --batch` itself fails with `network_error`, wait and run it again; do not create.
+   - **`write_failed`**: Spendee refused the write; nothing was written and the batch is
+     `failed`. Report the message. Retrying makes sense only after the cause is fixed.
+   - **`network_error`**: no write was sent; nothing was written. Say so, wait a moment and
+     offer to run the same `create` again (the yes still covers the unchanged file).
+   - **`journal_write_failed`**: the local journal could not be written; nothing was written to
+     Spendee. Report it and stop; the owner has to fix the disk or folder problem.
+   - Any other code: nothing was written (validation happens before the write). Report the
+     code and message.
+4. If you are ever unsure whether a create went through (lost output, interrupted session),
+   run `batches` and `list --batch <batch>` first. A `pending` batch is always reported to the
+   owner as "not confirmed", never as written.
 
 ## 5. Undo and delete
 
-- **Undo a batch**: find it with `batches` (newest first) or from this session. Run
-  `undo-batch --batch B --dry-run`, show what will be deleted, wait for an explicit yes, then
-  run `undo-batch --batch B`. Report `deleted` and `alreadyGone`. Repeating an undo is safe.
+- **Undo a batch**: find it with `batches` (newest first, each with `status`) or from this
+  session. `list --batch B` shows its `status`, `undoneAt` if it was already undone, the
+  transactions that still exist and the `missing` ones. Run `undo-batch --batch B --dry-run`,
+  show what will be deleted, wait for an explicit yes, then run `undo-batch --batch B`. Report
+  `deleted` and `alreadyGone`. Repeating an undo is safe. A `failed` batch wrote nothing, so
+  there is nothing to undo. A batch with `undoneAt` and all transactions under `missing` was
+  undone; report it as undone, not as lost.
 - **Delete one transaction**: find it with `list` (date range around it), show it, run
   `delete --wallet W --id T --dry-run`, wait for an explicit yes, then run it without
   `--dry-run`.
@@ -152,10 +175,17 @@ the missing ones.
 
 | Code | What to do |
 |---|---|
-| `not_logged_in`, `login_expired`, `login_needs_terminal` | Stop; ask the owner to run `tool\ledger.cmd login` in a terminal. |
+| `write_unknown` | Outcome unknown. **Never re-create.** Follow step 4: `list --batch`, report `status`, offer `undo-batch`. |
+| `write_failed` | Spendee refused; nothing written, batch `failed`. Report. |
+| `network_error` | Nothing written or deleted; safe to run the same command again after a moment. |
+| `not_logged_in`, `login_expired`, `login_needs_terminal`, `token_store_corrupt` | Stop; ask the owner to run `tool\ledger.cmd login` in a terminal. |
+| `token_store_write_failed`, `journal_write_failed`, `journal_corrupt` | Local file problem on the PC. Report it and stop; do not write anything until the owner fixes it. A corrupt journal also means undo for that batch is not available. |
 | `unknown_category`, `ambiguous_category`, `unknown_wallet`, `ambiguous_wallet` | Use ids from the live lists; ask if still unclear. |
-| `invalid_amount`, `invalid_date`, `invalid_time`, `missing_field`, `unknown_field` | Fix the input file; `error.details` lists every bad item by index. |
+| `invalid_amount`, `invalid_date`, `invalid_time`, `missing_field`, `unknown_field`, `invalid_input` | Fix the input file; `error.details` lists every bad item by index. |
+| `file_not_found`, `file_read_failed`, `invalid_json` | Your input file is missing or broken; write it again and repeat the dry run (and the preview, if anything changed). |
 | `wallet_read_only` | Bank wallets cannot be written; ask for another wallet. |
+| `unsafe_delete` | The transaction is a transfer or has an unknown shape; nothing was deleted. Tell the owner to delete it in the Spendee app. |
 | `batch_too_large` | Split into batches of at most 400. |
+| `invalid_batch`, `batch_exists` | Let the CLI generate the batch id (leave out `--batch`). |
 | `wrong_account`, `unknown_batch`, `not_found` | Report; do not try other ways. |
-| `build_failed`, `query_failed`, `write_failed`, `unexpected_response`, others | Report code and message to the owner and stop. |
+| `internal`, `build_failed`, `query_failed`, `read_failed`, `token_refresh_failed`, `unexpected_response`, others | Report code and message to the owner and stop. After `internal` during a `create`, treat it like `write_unknown`: check `batches` and `list --batch` before anything else. |

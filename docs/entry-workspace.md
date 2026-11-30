@@ -69,4 +69,10 @@ the phone is TREK-70):
 5. `create` with the name `Gifts` failed with `ambiguous_category` (it exists as income and
    expense), which is why the skill always uses category ids.
 
+After the PR #10 rework (batch `status`, `undoneAt`, `write_unknown` and the other new error
+codes), a short recheck passed: dry run, create, `list --batch` with `status: committed`,
+`undo-batch`, then `list --batch` with `undoneAt` and the transaction under `missing`, and
+`file_not_found` for a missing input file. `write_unknown` cannot be triggered on purpose; the
+skill's handling of it follows the contract in `packages/spundee_ledger/README.md`.
+
 All test transactions were deleted; the test account is back to its previous state.
