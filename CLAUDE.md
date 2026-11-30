@@ -27,7 +27,8 @@ All work is tracked in Trekker (`.trekker/trekker.db`, local, gitignored). Use t
 - `trekker serve --open` — local web board (drag cards, edit tasks) on the same DB, http://127.0.0.1:3000.
 - One Trekker task = one session = one branch = one PR.
 - In a git worktree, `.trekker` is a directory junction to the main checkout's `.trekker`
-  (created by the SessionStart hook). Never delete it with a recursive delete; use `cmd /c rmdir .trekker`.
+  (created by the SessionStart hook). Never delete it with a recursive delete. Remove only the link:
+  PowerShell `cmd /c rmdir "<worktree>\.trekker"`, Git Bash `cmd //c rmdir "<worktree>\.trekker"`.
 
 ## Commands
 

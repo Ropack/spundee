@@ -26,5 +26,6 @@ description: Finish the current Trekker task - verify, commit, push, open PR, wr
    `trekker task update <id> -s completed`.
 8. Tell the user the PR link and what is next (`trekker ready`).
 
-Worktree cleanup (only when asked, after merge): first `cmd /c rmdir .trekker` inside the
-worktree (removes the junction only), then remove the worktree.
+Worktree cleanup (only when asked, after merge): first remove the junction (the link only)
+with PowerShell `cmd /c rmdir "<worktree>\.trekker"` or Git Bash
+`cmd //c rmdir "<worktree>\.trekker"`, then remove the worktree.

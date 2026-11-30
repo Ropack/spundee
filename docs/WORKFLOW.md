@@ -157,8 +157,12 @@ The Trekker DB lives only in the main checkout (`C:\dev\spundee\.trekker`, gitig
 Worktrees get a directory junction `.trekker` pointing to it, created by
 `.claude/hooks/session-start.ps1`. So all sessions share one DB.
 
-- Before removing a worktree, remove the junction first: `cmd /c rmdir <worktree>\.trekker`
-  (removes the link only). Never run a recursive delete on a worktree's `.trekker`.
+- Before removing a worktree, remove the junction first (this removes the link only):
+  - PowerShell: `cmd /c rmdir "<worktree>\.trekker"`
+  - Git Bash: `cmd //c rmdir "<worktree>\.trekker"`. With a single slash, Git Bash rewrites
+    `/c` as a path: the junction stays and the command still exits with code 0.
+
+  Never run a recursive delete on a worktree's `.trekker`.
 - The DB is not in git. Backups: `trekker` state can be exported with
   `trekker --toon list` into `docs/` if a snapshot is ever needed.
 
