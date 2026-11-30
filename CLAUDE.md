@@ -20,10 +20,11 @@ Targets: Android (primary), Web, Windows. Package id `cz.ropack.spundee`. Licens
 
 ## Task tracking: Trekker
 
-All work is tracked in Trekker (`.trekker/trekker.db`, local, gitignored). Use the Trekker MCP tools
-or the `trekker` CLI. Do not use TodoWrite / built-in task lists for project work.
+All work is tracked in Trekker (`.trekker/trekker.db`, local, gitignored). Use the `trekker` CLI
+(the Trekker plugin teaches the workflow; there is no MCP server). Do not use TodoWrite / built-in task lists for project work.
 
 - `trekker quickstart` — reference. `trekker ready` — unblocked todo tasks. `trekker search "<kw>"` before creating anything.
+- `trekker serve --open` — local web board (drag cards, edit tasks) on the same DB, http://127.0.0.1:3000.
 - One Trekker task = one session = one branch = one PR.
 - In a git worktree, `.trekker` is a directory junction to the main checkout's `.trekker`
   (created by the SessionStart hook). Never delete it with a recursive delete; use `cmd /c rmdir .trekker`.
@@ -46,6 +47,6 @@ and `flutter test` all pass.
 
 ## Environment notes (Windows dev machine)
 
-- Flutter SDK: `C:\dev\flutter` (stable). Bun + Trekker in `~/.bun/bin`. Node LTS for the Trekker MCP server.
+- Flutter SDK: `C:\dev\flutter` (stable). Bun + Trekker (`@obsfx/trekker` >= 1.12) in `~/.bun/bin`.
 - `TEMP` is on a RAM disk (`R:`) which breaks winget; set `TEMP`/`TMP` to `C:\dev\_tmp` for installers.
 - Shell tools: PowerShell 5.1 and Git Bash are both available.
