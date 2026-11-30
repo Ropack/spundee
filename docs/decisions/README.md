@@ -40,3 +40,4 @@ Not needed for local implementation details that are easy to change and affect o
 | [0003](0003-role-based-sessions-and-review.md) | Role-based sessions with independent review | Accepted |
 | [0004](0004-pin-flutter-version.md) | Pin the Flutter version and upgrade it explicitly | Accepted |
 | [0007](0007-merge-approved-prs-automatically.md) | Merge approved PRs automatically when nothing needs the owner | Accepted |
+| [0008](0008-choose-model-per-session.md) | Choose the model for each session by task | Accepted |
