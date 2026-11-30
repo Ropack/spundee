@@ -73,7 +73,10 @@ Each area is a Trekker epic.
   Main use: cash payments and anything the bank feed misses.
 - **Receipt scan**: a photo yields categories and a proposed split; optional, never a
   precondition for creating a transaction.
-- Needs an LLM (Claude or another); provider and architecture *TBD* (TREK-43).
+- First version runs in a Claude chat, not in the app: Claude uses a skill and a small ledger
+  tool to write into Spendee (later Spundee), with a duplicate check and confirm before write
+  ([ADR-0006](decisions/0006-claude-chat-as-entry-engine.md)). No LLM cost per entry.
+- In-app AI entry is a later option; whether it is needed, and with which provider, is TREK-43.
 
 ### Platforms (EPIC-10)
 
@@ -112,7 +115,8 @@ Tracked in the named tasks; listed here so the owner sees them in one place.
 4. How do splits, transfers and extra wallets map to Spendee, which has fewer wallets? (TREK-35)
 5. Do unreviewed transactions count in analytics? (TREK-21)
 6. How does a shared wallet appear in personal analytics, and is it pushed to Spendee? (TREK-28)
-7. LLM provider, speech-to-text for Czech, cost and privacy. (TREK-43)
+7. Is in-app AI entry still needed next to the Claude chat entry (ADR-0006), and if so with
+   which LLM provider and speech-to-text for Czech? (TREK-43)
 8. Can the household MacBook build for iOS, or is a hosted macOS build needed? (TREK-46)
 9. Which investment platforms have usable APIs, and which market data source? (TREK-51)
 
