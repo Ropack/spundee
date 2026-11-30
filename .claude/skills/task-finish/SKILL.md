@@ -22,10 +22,10 @@ description: Finish the current Trekker task - verify, commit, push, open PR, wr
    - Body: summary, `Trekker: TREK-<id>`, decision records added, how to verify, screenshots if UI, follow-ups.
 6. **Handoff comment** in Trekker:
    `trekker comment add <id> -a claude -c "PR: <url>. Changed: ... Decisions: ... (ADR-NNNN) Follow-ups: TREK-.. . Verify: ..."`
-7. **Status**: leave `in_progress` until the PR is merged. After merge (by user or orchestrator):
-   `trekker task update <id> -s completed`.
+7. **Status**: leave `in_progress` until the PR is merged. The session that merges it runs
+   `trekker task update <id> -s completed` (`docs/WORKFLOW.md`, *Review and handoff* step 4).
 8. Tell the user the PR link and what is next (`trekker ready`).
 
-Worktree cleanup (only when asked, after merge): first remove the junction (the link only)
-with PowerShell `cmd /c rmdir "<worktree>\.trekker"` or Git Bash
-`cmd //c rmdir "<worktree>\.trekker"`, then remove the worktree.
+Worktree cleanup (after merge, done by the session that merges, see the `orchestrate` skill):
+first remove the junction (the link only) with PowerShell `cmd /c rmdir "<worktree>\.trekker"`
+or Git Bash `cmd //c rmdir "<worktree>\.trekker"`, then remove the worktree.

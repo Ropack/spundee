@@ -64,9 +64,10 @@ The orchestrator plans and coordinates. It does not implement feature code.
      `trekker comment add <id> -a orchestrator -c "Merged: PR #<n> merged as <sha>. Task completed."`
   5. Remove the worktree. First remove the junction (the link only): PowerShell
      `cmd /c rmdir "<worktree>\.trekker"`, Git Bash `cmd //c rmdir "<worktree>\.trekker"`.
-     Then run `git worktree remove <worktree>`; delete the branch locally
-     (`git branch -d <branch>`) and on the remote if it still exists.
-  6. `git pull` on `main`, re-check `trekker ready`.
+     Then run `git worktree remove <worktree>`.
+  6. `git pull` on `main`, then delete the branch locally (`git branch -d <branch>`) and on the
+     remote if it still exists. Pulling first lets `-d` see the branch as merged.
+  7. Re-check `trekker ready`.
 - Ask the user only for: a `changes-requested` loop that stalls, failing CI without an obvious
   fix, conflicts needing judgement, an open owner decision or TBD, or a risky change.
 
