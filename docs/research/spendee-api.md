@@ -1,0 +1,235 @@
+# Spendee API research
+
+- **Task**: TREK-33 (spike), epic EPIC-7 Spendee integration
+- **Date**: 2026-11-30
+- **Account used**: the clean Spendee test account from TREK-34 (email + password sign-in).
+  The owner's real account (Google sign-in) was not touched.
+- **Method**: reverse engineering of the web app at `https://app.spendee.com` (owner decision,
+  see TREK-33 comment): network requests observed in a browser, the web app's public JavaScript
+  bundles read for endpoints and document shapes, then a standalone proof of concept
+  ([`tool/spendee/spendee-poc.ps1`](../../tool/spendee/spendee-poc.ps1)).
+- **Decision**: [ADR-0005](../decisions/0005-spendee-integration-via-firestore.md) (Proposed).
+
+## Summary
+
+- There is no public API. The current Spendee clients store all user data in **Google Cloud
+  Firestore** (Firebase project `spendee-app`) and read and write it **directly** with the
+  Firebase SDK. The older REST backend `api.spendee.com` is still used for login, profile and
+  a few other calls, but not for transactions in the web app.
+- A program outside the app can do the same with the public **Firestore REST API** and a Firebase
+  ID token. **Verified on 2026-11-30**: sign-in, Spendee login, reading user, wallets,
+  categories and transactions, and creating a transaction. The created transaction appeared in
+  the web app immediately, so Firestore security rules accept REST writes of the web app's
+  document shape.
+- Recommendation: **go**, using Firestore REST (or a Firestore client library) against the
+  documented collections. See [Recommendation](#recommendation).
+
+## Authentication
+
+Firebase web config, served publicly at `GET https://app.spendee.com/firebase-config`:
+`projectId: spendee-app`, `apiKey: AIzaSyCCJPDxVNVFEARQ-LxH7q2aZtdQJGGFO84`,
+`authDomain: spendee-app.firebaseapp.com`. The API key is public by design (it identifies the
+Firebase project, it is not a secret).
+
+Flow (as the web app does it, reproduced by the proof of concept):
+
+1. **Firebase sign-in**
+   `POST https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=<apiKey>`
+   with `{email, password, returnSecureToken: true}`. Returns `idToken` (JWT, valid 1 hour),
+   `refreshToken` and `localId` (the Firebase uid).
+   Google-account users (the owner's real account) sign in with Google instead; with the REST API
+   this is `accounts:signInWithIdp` with a Google ID token. Not tested.
+2. **Spendee backend login**
+   `POST https://api.spendee.com/v3/auth/login` with headers
+   `Authorization: Bearer <idToken>`, `Spendee-Platform: web`, `Spendee-Version: master`,
+   `Content-Type: application/json` and body:
+   ```json
+   {"global_currency": "CZK", "default_wallet_name": "Wallet", "timezone": "Europe/Prague",
+    "platform": "web", "version": "master", "locale": "en_US"}
+   ```
+   An empty body returns HTTP 500. Response:
+   `{is_newly_registered, user_profile{...}, device_uuid, user_uuid}`.
+   The backend adds the custom claim `user_uuid` to the Firebase user.
+3. **Refresh the ID token** so it carries the new claim:
+   `POST https://securetoken.googleapis.com/v1/token?key=<apiKey>`, form body
+   `grant_type=refresh_token&refresh_token=<refreshToken>`. Returns `id_token` with claims
+   `user_uuid, user_id, email, ...`.
+4. Call Firestore with `Authorization: Bearer <id_token>`.
+
+**Important**: the user id in Firestore paths is the Spendee `user_uuid` claim, not the Firebase
+uid. Using the Firebase uid gives HTTP 403.
+
+**Token lifetime and unattended use**: the ID token expires after 1 hour; the Firebase refresh
+token does not expire on its own (it is revoked on password change, account disable or explicit
+revoke). So after one sign-in, a stored refresh token lets a client or server run unattended.
+Whether step 2 must be repeated after the claim is set was not tested; the claim is stored on the
+Firebase user, so a later refresh should still carry it (unverified).
+
+## Firestore data model
+
+Database `projects/spendee-app/databases/(default)`. Collection paths, taken from the web app
+(`Collections` map in the bundle):
+
+```
+users/{userUuid}
+users/{userUuid}/categories/{categoryId}
+users/{userUuid}/labels/{labelId}
+users/{userUuid}/wallets/{walletId}
+users/{userUuid}/wallets/{walletId}/walletInvites/{id}
+users/{userUuid}/wallets/{walletId}/transactions/{transactionId}
+users/{userUuid}/wallets/{walletId}/transactions/{transactionId}/transactionLabels/{id}
+users/{userUuid}/wallets/{walletId}/transactions/{transactionId}/transactionAttachments/{id}
+users/{userUuid}/wallets/{walletId}/transactionTemplates/{id}          (recurring transactions)
+users/{userUuid}/wallets/{walletId}/transactionTemplates/{id}/transactionTemplateLabels/{id}
+users/{userUuid}/budgets/{budgetId}
+users/{userUuid}/homeFeedEvents, homeFeedCards, agreements, viewedDialogs,
+                 bankConnections, deletedDocuments
+currencies/{code}, configurations, userProfiles
+```
+
+All document ids are client-generated UUID v4. Every document has `path` (a map of the ids in its
+path, e.g. `{user, wallet, transaction}`), `modelVersion: 1` and `updatedAt` (server timestamp).
+Decimal values are **strings** (`toSignificantDigits(46).toFixed(8)`, trailing zeros removed).
+Empty or undefined fields are removed before writing.
+
+### User (`users/{userUuid}`)
+
+`legacyId` (int, id in the old REST backend), `registeredAt`, `globalCurrency` ("CZK"),
+`timezone`, `profile{firstname, lastname, email, photo, birthDate}`,
+`subscription{type ("free"), platform, productId, expirationDate, ...}`,
+`referral{code, referredUsersCount, isRegisteredViaReferral}`, `device{countryCode, languageCode}`,
+`visibleWallets`, `notificationEnabled`, `lastActivityAt`.
+
+### Wallet
+
+`name`, `currency` ("CZK"), `type` ("cash"; also "bank" for connected bank wallets, which the
+web app does not allow to add transactions to), `status` ("active"), `startingBalance` (decimal
+string), `visibleCategories` (array of category ids), `sharedWithUsers`.
+
+### Category
+
+`name`, `type` ("expense" | "income"), `color` ("#FFA801"), `image` (icon number, rendered from
+`https://api.spendee.com/categories/cat_<image>.svg`), `state` ("active"), `countInOverview`,
+`mergedToCategoryPath`, `legacyId`. A new account gets its own copy of the default categories
+(own UUIDs), so category ids differ per user.
+
+### Transaction
+
+Observed document of a transaction created in the web app:
+
+```json
+{
+  "type": "regular",
+  "category": "052e7d41-79da-4c07-8ecd-dc725406ec12",
+  "note": "Test obed",
+  "amount": "-150",
+  "usdValue": {"exchangeRate": "0.04463692", "amount": "-6.695538"},
+  "madeAt": "2026-11-30T16:23:13Z",
+  "madeAtTimezone": "Europe/Prague",
+  "madeAtTimezoneOffset": 3600,
+  "path": {"user": "<userUuid>", "wallet": "<walletId>", "transaction": "<transactionId>"},
+  "author": "<userUuid>",
+  "modelVersion": 1,
+  "updatedAt": "<server timestamp>"
+}
+```
+
+- `amount`: decimal string in the **wallet currency**, negative for expenses, positive for income
+  (the client flips the sign by category type).
+- `usdValue`: USD rate of the wallet currency (from `currencies/{code}.usdExchangeRate`) and the
+  amount in USD.
+- Foreign currency: `customCurrencyValue{currency, exchangeRate, amount}` holds the original
+  amount; `amount` is then converted to the wallet currency.
+- `madeAt`: Firestore timestamp (UTC). The web app uses the chosen date with the current time of
+  day; `madeAtTimezoneOffset` is in seconds.
+- Optional: `reminder`. A transaction with `repeat` is stored as a template in
+  `transactionTemplates` with `startDate`, `startDateTimezone`, `startDateTimezoneOffset`,
+  `endDate` instead of `madeAt`.
+- Transfers: `type: "transfer"` with `linkedTransactionPath` (path of the other side) and
+  `targetWallet`; no category.
+- Labels: label `users/{u}/labels/{id}` = `{text, path{user, label}}`; link document
+  `.../transactions/{t}/transactionLabels/{id}` = `{author, label: <labelId>, path{...}, createdAt}`.
+- **Split transactions**: no split concept found in the client code. A split in Spundee will
+  have to map to several Spendee transactions (decide in TREK-35).
+- The web app writes a transaction and its labels in one Firestore batch (`commit`).
+
+## Reading, incremental changes, writing
+
+- **Read**: `GET .../documents/<collection path>?pageSize=<n>&pageToken=<t>` lists a collection
+  (the proof of concept reads the user, wallets, categories and transactions).
+  For years of history, page through each wallet's `transactions`, or use
+  `POST .../documents:runQuery` with a structured query (filters, `orderBy`).
+- **Incremental changes**: every document has `updatedAt`, so a sync can query
+  `updatedAt > lastSync` per collection (`runQuery`; may need a composite index on Spendee's
+  side, untested). Deletions do not show up in such a query; the collection
+  `users/{u}/deletedDocuments` suggests the clients record deletions there (content not
+  inspected yet).
+- **Write**: `POST .../documents:commit` with
+  `{writes: [{update: {name, fields}, currentDocument: {exists: false},
+  updateTransforms: [{fieldPath: "updatedAt", setToServerValue: "REQUEST_TIME"}]}]}`.
+  Fields use Firestore REST typed values (`stringValue`, `integerValue`, `timestampValue`,
+  `mapValue`). **Verified** for creating a regular expense.
+- **Update / delete**: not tested. Update is the same `commit` with an `updateMask`; delete is a
+  `delete` write. Check what the web app writes to `deletedDocuments` before deleting.
+
+## Other `api.spendee.com` endpoints
+
+Seen in the bundle (`SERVER_API_URL` = `https://api.spendee.com/`, bank API
+`https://api2.spendee.com/`); request headers `Authorization: Bearer <idToken>`,
+`Spendee-Platform`, `Spendee-Version`, `Device-Uuid`. Called live by the web app:
+`v3/auth/login`, `v1.4/user-get-profile`, `api2 v4/providers`. Others exist (for example
+`v1.8/wallet-get-transactions`, `v1.5/wallet-create-transaction`, `v1/exchange-rate`,
+`v2/wallet-balances`, `v1.6/user-currencies`) but the web app no longer uses them for
+transactions; they may be legacy and were not tested.
+
+## Rate limits, terms of service, risks
+
+- Not measured. Firestore has per-project quotas on Spendee's side; normal sync volumes
+  (hundreds to a few thousand documents) are far below what the apps themselves generate.
+- Terms of service were not reviewed in this spike. Automated access is likely not endorsed.
+  Risk: the account could be blocked, or Spendee changes the schema or security rules and the
+  sync breaks. Mitigations: keep writes in exactly the web app's shape, write slowly, keep a
+  Spendee export as backup before connecting the real account (TREK-38), and detect schema
+  changes (`modelVersion`) and fail safe.
+
+## Fallback: export and import
+
+The web app has an **Import** button (sample file
+`https://api.spendee.com/assets/Spendee_import_sample.xls`); the mobile apps reportedly offer a
+CSV export (not checked). This is a manual, one-way fallback if direct access stops working.
+Not tested.
+
+## Recommendation
+
+- **Go** with direct Firestore access, using the flow above. It is the same path the official
+  clients use, so it covers everything the apps can do (wallets, categories, transactions,
+  labels, recurring templates, transfers).
+- **Device or server**: both are technically possible (plain HTTPS + a stored refresh token).
+  Push of new Spundee transactions can run on the device when the app is online. A server is
+  needed only for unattended work while no device is online; this fits the backend decision in
+  TREK-13 and is decided in the sync design TREK-35.
+- The owner's real account uses Google sign-in; the sign-in step must support that before
+  TREK-38 (follow-up task).
+
+## Proof of concept
+
+[`tool/spendee/spendee-poc.ps1`](../../tool/spendee/spendee-poc.ps1) (Windows PowerShell 5.1):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tool/spendee/spendee-poc.ps1 -ReadOnly
+powershell -NoProfile -ExecutionPolicy Bypass -File tool/spendee/spendee-poc.ps1
+```
+
+It reads credentials from the user environment variables `SPENDEE_TEST_EMAIL` and
+`SPENDEE_TEST_PASSWORD` (or prompts), never prints tokens, and writes the result to
+`tool/spendee/out/spendee-poc.out.json` (gitignored). Without `-ReadOnly` it creates a
+transaction "REST test" of -42 in the first wallet. Use only with the test account.
+
+Result of the run on 2026-11-30: all steps `ok` (sign-in, Spendee login, token refresh, read,
+create, read back); the created transaction was visible in the web app.
+
+## Open points (follow-up tasks)
+
+- Google sign-in for the owner's real account (REST `signInWithIdp`): TREK-65.
+- Update and delete, `deletedDocuments`, transfers, labels, recurring templates, incremental query on `updatedAt` and paging over a large history: TREK-66.
+- Terms of service review: TREK-67.
