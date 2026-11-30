@@ -54,3 +54,6 @@ app.*.map.json
 .claude/worktrees/
 .claude/settings.local.json
 
+
+# Spendee proof-of-concept output (test account data)
+tool/spendee/out/
