@@ -47,7 +47,7 @@ a `Checkpoint:` comment and asks for a relaunch on a stronger model instead of g
 ## Consequences
 
 - Simple work gets cheaper and faster. Opus is used where it pays off.
-- The orchestrator records the chosen model in the dispatch comment, so a poor choice can be
-  spotted later.
+- The session that launches another (usually the orchestrator) records the chosen model in
+  the dispatch comment, so a poor choice can be spotted later.
 - Revisit if Sonnet or Haiku sessions often produce rework that a stronger model would have
   avoided.

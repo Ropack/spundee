@@ -28,9 +28,11 @@ The orchestrator plans and coordinates. It does not implement feature code.
     TREK-<id>, implement it, then use the task-finish skill. Report the PR URL."
 - Choose the model for every session you start (task, review, rework), see
   `docs/WORKFLOW.md`, *Choosing the model* (ADR-0008): **Opus** for deeper analysis or complex
-  tasks, **Sonnet** for straightforward implementation and routine reviews, **Haiku** for
+  tasks, **Sonnet** for straightforward implementation, routine reviews and rework, **Haiku** for
   really simple tasks. When unsure, pick the stronger model. Set it on the session or subagent
   (`model`), or tell the user which model to pick when they open the session.
+  If a session writes a `Checkpoint:` comment saying its task is harder than expected,
+  relaunch the task on a stronger model.
 - Record dispatch: `trekker comment add <id> -a orchestrator -c "Dispatched <how/when>, model <model>"`.
 
 ## Review and merge
