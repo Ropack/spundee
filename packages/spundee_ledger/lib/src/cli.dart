@@ -3,10 +3,12 @@
 /// The command contract is documented in the package README.
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
 import 'package:args/args.dart';
+import 'package:http/http.dart' as http;
 
 import 'batch_journal.dart';
 import 'ledger.dart';
@@ -113,6 +115,19 @@ class LedgerCli {
     } on LedgerException catch (e) {
       _emit({'ok': false, 'error': e.toJson()});
       return 1;
+    } on Object catch (e) {
+      // Contract: always exactly one JSON line, never a bare stack trace.
+      final network = e is http.ClientException || e is TimeoutException;
+      _emit({
+        'ok': false,
+        'error': {
+          'code': network ? 'network_error' : 'internal',
+          'message': network
+              ? 'Could not reach the ledger backend: $e'
+              : 'Unexpected error: $e',
+        },
+      });
+      return 1;
     }
   }
 
@@ -121,12 +136,18 @@ class LedgerCli {
   Future<Map<String, Object?>> _login(List<String> args) async {
     final r = (ArgParser()..addOption('email')).parse(args);
     _noRest(r);
-    final email =
-        r.option('email') ??
-        _env('SPENDEE_TEST_EMAIL') ??
-        io.prompt('Spendee email: ');
-    final password =
-        _env('SPENDEE_TEST_PASSWORD') ?? io.promptSecret('Spendee password: ');
+    // The test credentials from the environment are used only as a pair and
+    // only when no other account is named with --email.
+    final envEmail = _env('SPENDEE_TEST_EMAIL');
+    final envPassword = _env('SPENDEE_TEST_PASSWORD');
+    final useEnv =
+        r.option('email') == null && envEmail != null && envPassword != null;
+    final email = useEnv
+        ? envEmail
+        : r.option('email') ?? io.prompt('Spendee email: ');
+    final password = useEnv
+        ? envPassword
+        : io.promptSecret('Spendee password: ');
     if (email == null ||
         email.isEmpty ||
         password == null ||
@@ -191,8 +212,18 @@ class LedgerCli {
       final record = await _record(batch, ledger);
       final txs = await ledger.find(record.refs);
       final found = {for (final t in txs) t.id};
+      if (record.status == BatchStatus.pending &&
+          record.undoneAt == null &&
+          txs.length == record.refs.length) {
+        // A write with an unknown outcome did reach Spendee.
+        record.status = BatchStatus.committed;
+        await journal.save(record);
+      }
       return {
         'batch': batch,
+        'status': record.status.name,
+        if (record.undoneAt != null)
+          'undoneAt': record.undoneAt!.toIso8601String(),
         'count': txs.length,
         'transactions': [for (final t in txs) view.transaction(t)],
         'missing': [
@@ -254,31 +285,27 @@ class LedgerCli {
     }
     final ledger = await backend.open();
     final view = await _View.load(ledger);
-    final batch = r.option('batch') ?? _newBatchId();
-    if (!RegExp(r'^[A-Za-z0-9_.-]{1,64}$').hasMatch(batch)) {
-      throw LedgerException(
-        'invalid_batch',
-        'Batch id may contain only letters, digits and _.- (max 64).',
-      );
-    }
-    if (await journal.exists(batch)) {
+    final batch = validateBatchId(r.option('batch') ?? _newBatchId());
+    final previous = await journal.load(batch);
+    if (previous != null && previous.status != BatchStatus.failed) {
       throw LedgerException(
         'batch_exists',
         'Batch "$batch" already exists; use a new batch id.',
       );
     }
+    final dryRun = r.flag('dry-run');
     final items = _parseCreateInput(
       input,
       view,
+      ledger.newTransactionId,
       defaultWallet: r.option('wallet'),
     );
-    final dryRun = r.flag('dry-run');
-    final List<LedgerTransaction> result;
-    if (dryRun) {
-      result = [
-        for (final t in items)
+    await ledger.check(items);
+    final rendered = [
+      for (final t in items)
+        view.transaction(
           LedgerTransaction(
-            id: '',
+            id: t.id,
             walletId: t.walletId,
             type: 'regular',
             categoryId: t.categoryId,
@@ -287,35 +314,47 @@ class LedgerCli {
             timezoneOffsetSeconds: t.timezoneOffsetSeconds,
             note: t.note,
           ),
-      ];
-    } else {
-      result = await ledger.create(items);
-    }
-    final rendered = [
-      for (final t in result) view.transaction(t, includeId: !dryRun),
+          includeId: !dryRun,
+        ),
     ];
-    String? journalError;
     if (!dryRun) {
+      // Journal first (pending), so a write with an unknown outcome can
+      // still be checked and undone; ids are generated on the client.
+      final record = BatchRecord(
+        batch: batch,
+        createdAt: _clock().toUtc(),
+        userId: (await ledger.account()).userId,
+        transactions: rendered,
+      );
+      await journal.save(record);
       try {
-        await journal.save(
-          BatchRecord(
-            batch: batch,
-            createdAt: _clock().toUtc(),
-            userId: (await ledger.account()).userId,
-            transactions: rendered,
-          ),
-        );
-      } on Exception catch (e) {
-        // The transactions are written; report the ids so nothing is lost.
-        journalError = 'Created, but the batch journal was not saved: $e';
+        await ledger.create(items);
+      } on LedgerException catch (e) {
+        if (e.code == 'write_unknown') {
+          throw LedgerException(
+            'write_unknown',
+            '${e.message} Run `list --batch $batch`: it shows which '
+                'transactions exist. Do not create them again; use '
+                '`undo-batch --batch $batch` to remove a partial result.',
+            details: {'batch': batch},
+          );
+        }
+        record.status = BatchStatus.failed;
+        await journal.save(record);
+        rethrow;
+      }
+      record.status = BatchStatus.committed;
+      try {
+        await journal.save(record);
+      } on LedgerException {
+        // The record stays "pending"; `list --batch` confirms it later.
       }
     }
     return {
       'dryRun': dryRun,
       'batch': batch,
-      'count': result.length,
+      'count': rendered.length,
       'transactions': rendered,
-      'warning': ?journalError,
     };
   }
 
@@ -340,7 +379,8 @@ class LedgerCli {
     final refs = [
       for (final id in ids) TransactionRef(walletId: wallet.id, id: id),
     ];
-    final existing = {for (final t in await ledger.find(refs)) t.id};
+    final found = await ledger.find(refs);
+    final existing = {for (final t in found) t.id};
     final missing = [
       for (final id in ids)
         if (!existing.contains(id)) id,
@@ -353,6 +393,7 @@ class LedgerCli {
         details: missing,
       );
     }
+    _requireSafeToDelete(found);
     final dryRun = r.flag('dry-run');
     if (!dryRun) await ledger.delete(refs);
     return {
@@ -378,10 +419,12 @@ class LedgerCli {
     final record = await _record(batch, ledger);
     final txs = await ledger.find(record.refs);
     final found = {for (final t in txs) t.id};
+    _requireSafeToDelete(txs);
     final dryRun = r.flag('dry-run');
     if (!dryRun) {
       if (txs.isNotEmpty) await ledger.delete([for (final t in txs) t.ref]);
-      await journal.save(record..undoneAt = _clock().toUtc());
+      record.undoneAt ??= _clock().toUtc();
+      await journal.save(record);
     }
     return {
       'dryRun': dryRun,
@@ -410,6 +453,7 @@ class LedgerCli {
           {
             'batch': b.batch,
             'createdAt': b.createdAt.toIso8601String(),
+            'status': b.status.name,
             'count': b.transactions.length,
             'undoneAt': ?b.undoneAt?.toIso8601String(),
             'transactions': b.transactions,
@@ -420,7 +464,7 @@ class LedgerCli {
 
   /// The journal record of [batch], checked against the signed-in account.
   Future<BatchRecord> _record(String batch, LedgerAdapter ledger) async {
-    final record = await journal.load(batch);
+    final record = await journal.load(validateBatchId(batch));
     if (record == null) {
       throw LedgerException(
         'unknown_batch',
@@ -439,9 +483,28 @@ class LedgerCli {
 
   // ----------------------------------------------------------------- helpers
 
+  /// Refuses to delete transfers and documents of an unknown shape
+  /// (ADR-0005); nothing is deleted if any transaction is refused.
+  static void _requireSafeToDelete(List<LedgerTransaction> transactions) {
+    final unsafe = [
+      for (final t in transactions)
+        if (!t.safeToDelete)
+          {...t.ref.toJson(), 'type': t.type, 'modelVersion': t.modelVersion},
+    ];
+    if (unsafe.isNotEmpty) {
+      throw LedgerException(
+        'unsafe_delete',
+        'Only regular transactions with modelVersion 1 can be deleted; '
+            'nothing was deleted.',
+        details: unsafe,
+      );
+    }
+  }
+
   List<NewTransaction> _parseCreateInput(
     Object? input,
-    _View view, {
+    _View view,
+    String Function() newId, {
     String? defaultWallet,
   }) {
     Object? walletRef = defaultWallet;
@@ -475,7 +538,7 @@ class LedgerCli {
     final errors = <Map<String, Object?>>[];
     for (var i = 0; i < list.length; i++) {
       try {
-        result.add(_parseOne(list[i], view, walletRef));
+        result.add(_parseOne(list[i], view, walletRef, newId));
       } on LedgerException catch (e) {
         errors.add({'index': i, ...e.toJson()});
       }
@@ -491,7 +554,12 @@ class LedgerCli {
     return result;
   }
 
-  NewTransaction _parseOne(Object? item, _View view, Object? defaultWallet) {
+  NewTransaction _parseOne(
+    Object? item,
+    _View view,
+    Object? defaultWallet,
+    String Function() newId,
+  ) {
     if (item is! Map) {
       throw LedgerException('invalid_input', 'Transaction must be an object.');
     }
@@ -556,6 +624,7 @@ class LedgerCli {
       throw LedgerException('invalid_input', '"note" must be a string.');
     }
     return NewTransaction(
+      id: newId(),
       walletId: wallet.id,
       categoryId: category.id,
       amountMinor: category.isExpense ? -magnitude : magnitude,

@@ -28,8 +28,9 @@ the wrapper path and this contract.
 
 ## Command contract
 
-Every call prints **exactly one line of JSON on stdout**. Non-ASCII characters are escaped
-(`ě`), so the output is safe in any console code page. Exit code `0` = success, `1` = error,
+Every call prints **exactly one line of JSON on stdout**, also for unexpected failures (code
+`internal`). Non-ASCII characters are escaped as `\u` plus four hex digits (`ě` becomes
+`\u011b`), so the output is safe in any console code page. Exit code `0` = success, `1` = error,
 `2` = usage error.
 
 ```json
@@ -50,10 +51,10 @@ given by **id or by name** (case-insensitive, must be unique; only active catego
 | `wallets` | `wallets: [{id, name, currency, type, status, writable}]` |
 | `categories [--all]` | `categories: [{id, name, type: expense\|income, state, color, image}]`; active only unless `--all` |
 | `list --from D --to D [--wallet W]` | `transactions: [Transaction]`, both days inclusive, sorted by time |
-| `list --batch B` | Current state of a created batch: `transactions` that still exist, `missing` refs |
-| `batches [--limit N]` | Recent batches from the journal (default 20, newest first) |
+| `list --batch B` | Current state of a created batch: `status`, `undoneAt` (if undone), `transactions` that still exist, `missing` refs |
+| `batches [--limit N]` | Recent batches from the journal (default 20, newest first), each with `status` |
 | `create --file F [--wallet W] [--batch B] [--dry-run]` | `batch`, `transactions: [Transaction]` |
-| `delete --wallet W --id T [--id T2 ...] [--dry-run]` | `deleted: [{wallet, id}]` |
+| `delete --wallet W --id T [--id T2 ...] [--dry-run]` | `deleted: [{wallet, id}]`; all ids must exist and be safe to delete |
 | `undo-batch --batch B [--dry-run]` | `deleted: [Transaction]`, `alreadyGone: [{wallet, id}]` |
 
 **Transaction** (output):
@@ -91,37 +92,69 @@ or a JSON array of transactions, or a single transaction object. Fields per tran
 | `wallet` | no* | Wallet id or name; *required unless given at the top level or with `--wallet` |
 
 Unknown fields are an error (Spendee has no payee field; put the payee in `note`). All items are
-validated first; if any is invalid, nothing is written and `error.details` lists
-`[{index, code, message}]` for every invalid item. A valid batch is written in **one atomic
+validated first (including the wallet currency's exchange rate, also in a dry run); if any is
+invalid, nothing is written and `error.details` lists `[{index, code, message}]` for every
+invalid item. A valid batch is written in **one atomic
 commit** (at most 400 transactions). Bank wallets (`writable: false`) are refused. Foreign
 currency amounts, transfers, labels and recurring transactions are not supported yet.
 
 ### Batches
 
-Every `create` belongs to a batch: `--batch B` (letters, digits, `_.-`, max 64, must be new) or a
-generated id like `b20261130-194652-1a2b`. Spendee does not store the batch
+Every `create` belongs to a batch: `--batch B` or a generated id like `b20261130-194652-1a2b`.
+A batch id has letters, digits and `_.-`, at most 64 characters, does not start with `.` and has
+no `..`; otherwise `invalid_batch`. Spendee does not store the batch
 ([ADR-0009](../../docs/decisions/0009-ledger-batch-journal.md)); the CLI records it in a local
-journal, `%APPDATA%\spundee\batches\<batch>.json`. `undo-batch` deletes the batch's transactions
-that still exist and is safe to repeat. Batches created in another account are refused
+journal, `%APPDATA%\spundee\batches\<batch>.json`.
+
+The journal record is written **before** the write to Spendee, with a `status`:
+
+| `status` | Meaning |
+|---|---|
+| `pending` | Recorded; the write has not finished or its outcome is unknown. |
+| `committed` | The write succeeded. |
+| `failed` | Spendee refused the write; nothing was written. The batch id may be used again. |
+
+If `create` fails with **`write_unknown`** (network error, timeout or server error during the
+write), the transactions may or may not exist. **Do not create them again.** Run
+`list --batch B`: it shows which transactions exist and sets the status to `committed` when all
+of them do. Remove a partial result with `undo-batch --batch B`. `error.details.batch` names the
+batch.
+
+`undo-batch` deletes the batch's transactions that still exist and is safe to repeat (`undoneAt`
+keeps the time of the first undo). Batches created in another account are refused
 (`wrong_account`).
+
+### Delete safety
+
+`delete` and `undo-batch` delete only regular transactions in the known document shape
+(`type: regular`, `modelVersion: 1`). Otherwise they fail with `unsafe_delete` and delete
+nothing; `error.details` lists `[{wallet, id, type, modelVersion}]`. Deleting one side of a
+transfer would orphan the other side, and an unknown shape means Spendee changed its schema
+(ADR-0005: fail safe).
 
 ### Error codes
 
-`usage`, `not_logged_in`, `login_expired`, `login_needs_terminal`, `login_failed`,
-`invalid_json`, `invalid_input`, `unknown_field`, `missing_field`, `invalid_amount`,
+`usage`, `internal`, `network_error`, `not_logged_in`, `login_expired`, `login_needs_terminal`,
+`login_failed`, `token_store_corrupt`, `token_store_write_failed`, `file_not_found`,
+`file_read_failed`, `invalid_json`, `invalid_input`, `unknown_field`, `missing_field`, `invalid_amount`,
 `invalid_date`, `invalid_time`, `invalid_range`, `invalid_batch`, `batch_exists`,
 `unknown_wallet`, `ambiguous_wallet`, `unknown_category`, `ambiguous_category`,
-`wallet_read_only`, `not_found`, `unknown_batch`, `wrong_account`, `batch_too_large`,
-`unknown_currency`, `invalid_decimal`, `read_failed`, `query_failed`, `write_failed`, `token_refresh_failed`,
+`wallet_read_only`, `not_found`, `unsafe_delete`, `unknown_batch`, `wrong_account`,
+`journal_write_failed`, `journal_corrupt`, `batch_too_large`,
+`unknown_currency`, `invalid_decimal`, `read_failed`, `query_failed`, `write_failed`
+(refused, nothing written), `write_unknown` (outcome unknown, see Batches),
+`token_refresh_failed`,
 `spendee_login_failed`, `unexpected_response`, `build_failed` (wrapper).
 
-On `not_logged_in` or `login_expired`, stop and ask the owner to run `tool\ledger.cmd login` in a
-terminal.
+On `not_logged_in`, `login_expired` or `token_store_corrupt`, stop and ask the owner to run
+`tool\ledger.cmd login` in a terminal. `network_error` is safe to retry; `write_unknown` is
+not (see Batches).
 
 ## Credentials and local state
 
-- `login` takes the email from `--email`, `SPENDEE_TEST_EMAIL` or a prompt, and the password from
-  `SPENDEE_TEST_PASSWORD` or a prompt without echo (prompts go to stderr). The owner runs it;
+- `login` uses `SPENDEE_TEST_EMAIL` and `SPENDEE_TEST_PASSWORD` only when both are set and
+  `--email` is not given. Otherwise it takes the email from `--email` or a prompt and the
+  password from a prompt without echo (prompts go to stderr). The owner runs it;
   Claude never handles the password. Use only the Spendee **test account** until the owner
   decides otherwise (ADR-0006).
 - Only the refresh token is stored: `%APPDATA%\spundee\spendee-auth.json`. Each call exchanges

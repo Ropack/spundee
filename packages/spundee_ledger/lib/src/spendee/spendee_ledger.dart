@@ -87,10 +87,17 @@ class SpendeeLedger implements LedgerAdapter {
   }
 
   @override
-  Future<List<LedgerTransaction>> create(
+  String newTransactionId() => _newId();
+
+  @override
+  Future<void> check(List<NewTransaction> transactions) async {
+    await _prepare(transactions);
+  }
+
+  /// Validates [transactions] and resolves the USD rate per wallet currency.
+  Future<Map<String, String>> _prepare(
     List<NewTransaction> transactions,
   ) async {
-    if (transactions.isEmpty) return const [];
     if (transactions.length > 400) {
       throw LedgerException(
         'batch_too_large',
@@ -98,9 +105,9 @@ class SpendeeLedger implements LedgerAdapter {
       );
     }
     final walletsById = {for (final w in await wallets()) w.id: w};
-    final rates = <String, String>{};
-    final writes = <Map<String, Object?>>[];
-    final created = <LedgerTransaction>[];
+    // `usdExchangeRate` is units of the currency per 1 USD; the web app
+    // stores its reciprocal and divides the amount by it.
+    final perUsd = <String, String>{};
     for (final tx in transactions) {
       final wallet = walletsById[tx.walletId];
       if (wallet == null) {
@@ -110,10 +117,21 @@ class SpendeeLedger implements LedgerAdapter {
         );
       }
       _requireWritable(wallet);
-      // `usdExchangeRate` is units of the currency per 1 USD; the web app
-      // stores its reciprocal and divides the amount by it.
-      final perUsd = rates[wallet.currency] ??= await _usdRate(wallet.currency);
-      final id = _newId();
+      perUsd[wallet.currency] ??= await _usdRate(wallet.currency);
+    }
+    return {for (final w in walletsById.values) w.id: ?perUsd[w.currency]};
+  }
+
+  @override
+  Future<List<LedgerTransaction>> create(
+    List<NewTransaction> transactions,
+  ) async {
+    if (transactions.isEmpty) return const [];
+    final rateByWallet = await _prepare(transactions);
+    final writes = <Map<String, Object?>>[];
+    final created = <LedgerTransaction>[];
+    for (final tx in transactions) {
+      final perUsd = rateByWallet[tx.walletId]!;
       final amount = formatMinor(tx.amountMinor);
       final fields = <String, Object?>{
         'type': 'regular',
@@ -127,13 +145,13 @@ class SpendeeLedger implements LedgerAdapter {
         'madeAt': tx.madeAt.toUtc(),
         'madeAtTimezone': pragueTimeZone,
         'madeAtTimezoneOffset': tx.timezoneOffsetSeconds,
-        'path': {'user': _user, 'wallet': wallet.id, 'transaction': id},
+        'path': {'user': _user, 'wallet': tx.walletId, 'transaction': tx.id},
         'author': _user,
         'modelVersion': 1,
       };
       writes.add({
         'update': {
-          'name': '$spendeeDocuments/${_txPath(wallet.id, id)}',
+          'name': '$spendeeDocuments/${_txPath(tx.walletId, tx.id)}',
           'fields': encodeFields(fields),
         },
         'currentDocument': {'exists': false},
@@ -143,14 +161,15 @@ class SpendeeLedger implements LedgerAdapter {
       });
       created.add(
         LedgerTransaction(
-          id: id,
-          walletId: wallet.id,
+          id: tx.id,
+          walletId: tx.walletId,
           type: 'regular',
           categoryId: tx.categoryId,
           amount: amount,
           madeAt: tx.madeAt.toUtc(),
           timezoneOffsetSeconds: tx.timezoneOffsetSeconds,
           note: tx.note,
+          modelVersion: 1,
         ),
       );
     }
@@ -268,6 +287,7 @@ LedgerTransaction _transactionFrom(Map<String, Object?> doc) {
     timezoneOffsetSeconds:
         f['madeAtTimezoneOffset'] as int? ?? pragueOffsetSeconds(madeAt),
     note: f['note'] as String?,
+    modelVersion: f['modelVersion'] as int?,
   );
 }
 

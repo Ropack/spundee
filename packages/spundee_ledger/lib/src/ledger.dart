@@ -130,6 +130,7 @@ class LedgerTransaction {
     required this.timezoneOffsetSeconds,
     this.categoryId,
     this.note,
+    this.modelVersion,
   });
 
   final String id;
@@ -150,12 +151,21 @@ class LedgerTransaction {
   final int timezoneOffsetSeconds;
   final String? note;
 
+  /// Document schema version reported by the backend (`null` if absent).
+  final int? modelVersion;
+
+  /// Whether this tool may delete the transaction: only regular
+  /// transactions in the known document shape (ADR-0005: fail safe on
+  /// unknown shapes; deleting one side of a transfer would orphan the other).
+  bool get safeToDelete => type == 'regular' && modelVersion == 1;
+
   TransactionRef get ref => TransactionRef(walletId: walletId, id: id);
 }
 
 /// A transaction to create.
 class NewTransaction {
   const NewTransaction({
+    required this.id,
     required this.walletId,
     required this.categoryId,
     required this.amountMinor,
@@ -164,6 +174,9 @@ class NewTransaction {
     this.note,
   });
 
+  /// Client-generated id (see [LedgerAdapter.newTransactionId]), known
+  /// before the write so the batch journal can record it first.
+  final String id;
   final String walletId;
   final String categoryId;
 
@@ -199,7 +212,18 @@ abstract interface class LedgerAdapter {
   /// The transactions of [refs] that still exist, in the order of [refs].
   Future<List<LedgerTransaction>> find(List<TransactionRef> refs);
 
-  /// Creates all [transactions] atomically and returns them with their ids.
+  /// A new transaction id for [NewTransaction.id].
+  String newTransactionId();
+
+  /// Checks that [transactions] can be created (wallets writable, exchange
+  /// rates available) without writing anything.
+  Future<void> check(List<NewTransaction> transactions);
+
+  /// Creates all [transactions] atomically and returns them.
+  ///
+  /// Throws a [LedgerException] with code `write_unknown` when the outcome is
+  /// unknown (network error or server error during the write): the
+  /// transactions may or may not exist.
   Future<List<LedgerTransaction>> create(List<NewTransaction> transactions);
 
   /// Deletes all [refs] atomically. Fails if any of them does not exist.

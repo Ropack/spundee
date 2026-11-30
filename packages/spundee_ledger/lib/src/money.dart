@@ -27,6 +27,9 @@ int parseAmountMinor(Object? value) {
     );
   }
   final m = _amountPattern.firstMatch(text);
+  if (m != null && m[2]!.length > 13) {
+    throw LedgerException('invalid_amount', 'Amount "$text" is too large.');
+  }
   if (m == null) {
     throw LedgerException(
       'invalid_amount',

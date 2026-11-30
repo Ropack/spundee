@@ -2,6 +2,7 @@
 /// Firestore REST API. See docs/research/spendee-api.md and ADR-0005.
 library;
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
@@ -20,6 +21,37 @@ const spendeeDatabase = 'projects/spendee-app/databases/(default)';
 const spendeeDocuments = '$spendeeDatabase/documents';
 
 const _firestoreBase = 'https://firestore.googleapis.com/v1';
+
+/// Time limit for one HTTP request.
+const requestTimeout = Duration(seconds: 30);
+
+/// Runs one HTTP request with [requestTimeout] and turns transport failures
+/// into [LedgerException]s: `network_error`, or `write_unknown` for a write
+/// whose outcome is unknown (the request may have reached the server).
+Future<http.Response> send(
+  Future<http.Response> Function() request, {
+  bool write = false,
+}) async {
+  final http.Response response;
+  try {
+    response = await request().timeout(requestTimeout);
+  } on Object catch (e) {
+    if (e is! http.ClientException && e is! TimeoutException) rethrow;
+    if (write) throw writeUnknown('$e');
+    throw LedgerException('network_error', 'Could not reach Spendee: $e');
+  }
+  if (write && response.statusCode >= 500) {
+    throw writeUnknown('HTTP ${response.statusCode}');
+  }
+  return response;
+}
+
+/// The error for a write that may or may not have been applied.
+LedgerException writeUnknown(String cause) => LedgerException(
+  'write_unknown',
+  'The write may or may not have been applied ($cause). Check the current '
+      'state before retrying.',
+);
 
 /// An authenticated session: a short-lived ID token plus the Spendee user id
 /// (the `user_uuid` claim) used in Firestore paths.
@@ -92,22 +124,24 @@ class SpendeeAuth {
   Future<void> logout() => _store.delete();
 
   Future<void> _spendeeLogin(String idToken) async {
-    final response = await _http.post(
-      Uri.parse('https://api.spendee.com/v3/auth/login'),
-      headers: {
-        'Authorization': 'Bearer $idToken',
-        'Spendee-Platform': 'web',
-        'Spendee-Version': 'master',
-        'Content-Type': 'application/json',
-      },
-      body: jsonEncode({
-        'global_currency': 'CZK',
-        'default_wallet_name': 'Wallet',
-        'timezone': 'Europe/Prague',
-        'platform': 'web',
-        'version': 'master',
-        'locale': 'en_US',
-      }),
+    final response = await send(
+      () => _http.post(
+        Uri.parse('https://api.spendee.com/v3/auth/login'),
+        headers: {
+          'Authorization': 'Bearer $idToken',
+          'Spendee-Platform': 'web',
+          'Spendee-Version': 'master',
+          'Content-Type': 'application/json',
+        },
+        body: jsonEncode({
+          'global_currency': 'CZK',
+          'default_wallet_name': 'Wallet',
+          'timezone': 'Europe/Prague',
+          'platform': 'web',
+          'version': 'master',
+          'locale': 'en_US',
+        }),
+      ),
     );
     _check(response, 'spendee_login_failed');
   }
@@ -115,12 +149,14 @@ class SpendeeAuth {
   Future<({String idToken, String refreshToken})> _refresh(
     String refreshToken,
   ) async {
-    final response = await _http.post(
-      Uri.parse(
-        'https://securetoken.googleapis.com/v1/token?key=$spendeeFirebaseApiKey',
+    final response = await send(
+      () => _http.post(
+        Uri.parse(
+          'https://securetoken.googleapis.com/v1/token?key=$spendeeFirebaseApiKey',
+        ),
+        headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+        body: {'grant_type': 'refresh_token', 'refresh_token': refreshToken},
       ),
-      headers: {'Content-Type': 'application/x-www-form-urlencoded'},
-      body: {'grant_type': 'refresh_token', 'refresh_token': refreshToken},
     );
     if (response.statusCode == 400) {
       throw LedgerException(
@@ -157,10 +193,12 @@ class SpendeeAuth {
     Map<String, Object?> body, {
     required String errorCode,
   }) async {
-    final response = await _http.post(
-      uri,
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode(body),
+    final response = await send(
+      () => _http.post(
+        uri,
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode(body),
+      ),
     );
     return _check(response, errorCode);
   }
@@ -191,9 +229,11 @@ class FirestoreClient {
 
   /// Reads one document, `null` if it does not exist.
   Future<Map<String, Object?>?> get(String path) async {
-    final response = await _http.get(
-      Uri.parse('$_firestoreBase/$spendeeDocuments/$path'),
-      headers: _headers,
+    final response = await send(
+      () => _http.get(
+        Uri.parse('$_firestoreBase/$spendeeDocuments/$path'),
+        headers: _headers,
+      ),
     );
     if (response.statusCode == 404) return null;
     return _check(response, 'read_failed');
@@ -208,7 +248,7 @@ class FirestoreClient {
         '$_firestoreBase/$spendeeDocuments/$collectionPath',
       ).replace(queryParameters: {'pageSize': '300', 'pageToken': ?pageToken});
       final data = _check(
-        await _http.get(uri, headers: _headers),
+        await send(() => _http.get(uri, headers: _headers)),
         'read_failed',
       );
       documents.addAll(_documents(data['documents']));
@@ -226,10 +266,12 @@ class FirestoreClient {
     final parent = parentPath.isEmpty
         ? spendeeDocuments
         : '$spendeeDocuments/$parentPath';
-    final response = await _http.post(
-      Uri.parse('$_firestoreBase/$parent:runQuery'),
-      headers: _headers,
-      body: jsonEncode({'structuredQuery': structuredQuery}),
+    final response = await send(
+      () => _http.post(
+        Uri.parse('$_firestoreBase/$parent:runQuery'),
+        headers: _headers,
+        body: jsonEncode({'structuredQuery': structuredQuery}),
+      ),
     );
     _check(response, 'query_failed', decode: false);
     final rows = jsonDecode(response.body) as List<Object?>;
@@ -242,12 +284,14 @@ class FirestoreClient {
   /// Reads several documents (paths relative to the documents root) in one
   /// request. Missing documents are left out.
   Future<List<Map<String, Object?>>> batchGet(List<String> paths) async {
-    final response = await _http.post(
-      Uri.parse('$_firestoreBase/$spendeeDatabase/documents:batchGet'),
-      headers: _headers,
-      body: jsonEncode({
-        'documents': [for (final p in paths) '$spendeeDocuments/$p'],
-      }),
+    final response = await send(
+      () => _http.post(
+        Uri.parse('$_firestoreBase/$spendeeDatabase/documents:batchGet'),
+        headers: _headers,
+        body: jsonEncode({
+          'documents': [for (final p in paths) '$spendeeDocuments/$p'],
+        }),
+      ),
     );
     _check(response, 'read_failed', decode: false);
     final rows = jsonDecode(response.body) as List<Object?>;
@@ -257,12 +301,17 @@ class FirestoreClient {
     ]);
   }
 
-  /// Applies [writes] atomically.
+  /// Applies [writes] atomically. A transport failure or a server error
+  /// (5xx) leaves the outcome unknown: `write_unknown`. A 4xx answer means
+  /// nothing was written.
   Future<void> commit(List<Map<String, Object?>> writes) async {
-    final response = await _http.post(
-      Uri.parse('$_firestoreBase/$spendeeDatabase/documents:commit'),
-      headers: _headers,
-      body: jsonEncode({'writes': writes}),
+    final response = await send(
+      () => _http.post(
+        Uri.parse('$_firestoreBase/$spendeeDatabase/documents:commit'),
+        headers: _headers,
+        body: jsonEncode({'writes': writes}),
+      ),
+      write: true,
     );
     _check(response, 'write_failed');
   }
