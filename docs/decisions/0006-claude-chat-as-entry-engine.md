@@ -15,10 +15,12 @@ The owner already has a Claude subscription and uses Claude on the phone (Claude
 including Remote Control of Claude Code sessions on the PC) and on the desktop. Claude already
 does Czech dictation, reads photos, and can follow written instructions and call tools.
 
-The Spundee app is not usable yet, but the owner tracks everything in Spendee today. The Spendee
-web app uses an internal API that was explored on a test account (TREK-33, TREK-34): Firebase
-sign-in and `v1.5/wallet-*-transaction` style endpoints for create, update and delete.
-Reverse engineering this API was already decided by the owner (TREK-33 comment, 2026-11-13).
+The Spundee app is not usable yet, but the owner tracks everything in Spendee today. Spendee has no
+public API. The spike on a test account (TREK-33, TREK-34, ADR-0005) found that the Spendee
+clients read and write the user's data directly in Google Cloud Firestore: Firebase sign-in, then
+`v3/auth/login`, then token refresh, then Firestore REST. Reading and creating transactions this
+way were verified; update and delete are not verified yet (TREK-66, TREK-69). Using this
+unofficial access path was already decided by the owner (TREK-33 comment, 2026-11-13).
 
 The owner also wants to dictate a list of transactions that should exist (for example the cash
 payments of the last week) and have Claude check which are already recorded and add only the
@@ -53,7 +55,7 @@ skill) and a small set of ledger tools. The app does not call any LLM for now.
 
 **Components**
 
-- **Ledger tools**: a Dart client for the Spendee internal API plus a small CLI with JSON output:
+- **Ledger tools**: a Dart client for Spendee's Firestore access (ADR-0005) plus a small CLI with JSON output:
   list wallets, list categories, list transactions in a date range, create (single or batch,
   with dry run), delete, undo a batch. The client sits behind a *ledger adapter* interface so the
   same commands can later target Spundee (TREK-69).
@@ -85,14 +87,21 @@ skill) and a small set of ledger tools. The app does not call any LLM for now.
   amount, date and payee; report three groups: already there, missing, unsure. Unsure items are
   asked about, never guessed.
 - Every created transaction carries a batch marker, so a whole batch can be found and undone.
+  The marker must fit the document shape the web app expects (ADR-0005: `modelVersion: 1`, fail
+  safe on an unknown shape). Delete and batch undo depend on a Firestore delete that is not
+  verified yet (TREK-69); until it is, there is no undo and the preview is the only safeguard.
 - Unclear fields are asked about, never filled in silently.
 - Development and testing use the Spendee test account only. The owner's real account is used
-  only after a Spendee export as a backup and the owner's explicit go-ahead.
+  only after all of these: Google sign-in is supported (the real account uses it, TREK-65), the
+  terms of service are reviewed (TREK-67), a Spendee export is taken as a backup, and the owner
+  gives an explicit go-ahead. This is the same gate as TREK-38; the entry tools must not open a
+  shorter path to the real account.
 
 **Credentials**
 
-The owner runs the Spendee sign-in interactively; Claude never handles the password. Only the
-refresh token is stored, outside git (for example under `%APPDATA%\spundee\`). Phase 2 stores it
+The owner runs the Spendee sign-in interactively (email and password on the test account; Google
+sign-in for the real account once TREK-65 adds it); Claude never handles the password or the
+Google account. Only the refresh token is stored, outside git (for example under `%APPDATA%\spundee\`). Phase 2 stores it
 server side.
 
 ## Consequences
@@ -104,8 +113,10 @@ server side.
   it instead of starting from scratch.
 - Phase 1 needs the PC to be running. Sending photos over Remote Control from the phone is not
   verified yet (TREK-70); if it does not work, photos go through the desktop app until phase 2.
-- Risk: Spendee's internal API can change or the account can be blocked for unofficial use.
-  Mitigation: small, readable client; batch undo; backup export before using the real account.
+- Risk: Spendee's Firestore data shape or access rules can change, or the account can be
+  blocked for unofficial use (ADR-0005, TREK-67). Mitigation: small, readable client that fails
+  safe on an unknown shape; batch undo once delete is verified; backup export before using the
+  real account.
 - Risk: a wrong entry in the real account. Mitigation: preview, explicit yes, duplicate check,
   batch undo.
 - Revisit when the Spundee app becomes the main ledger, or if Remote Control turns out to be too
