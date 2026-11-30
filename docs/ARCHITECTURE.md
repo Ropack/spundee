@@ -43,7 +43,14 @@ lib/
       domain/          # models, repository interfaces, pure logic
       presentation/    # widgets, screens, Riverpod providers/controllers
 test/                  # mirrors lib/
+packages/              # pure-Dart packages (no Flutter), part of the pub workspace
+  spundee_ledger/      # ledger adapter, Spendee client, `ledger` CLI (ADR-0006, ADR-0009)
+tool/                  # scripts; tool/ledger.cmd runs the ledger CLI
 ```
+
+Pure-Dart packages under `packages/` are members of the pub workspace declared in the root
+`pubspec.yaml`, so `flutter pub get` resolves them together with the app. Their tests run with
+`dart test` in the package folder (also in CI).
 
 ## Sync-ready data model
 

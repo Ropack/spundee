@@ -136,8 +136,10 @@ Observed document of a transaction created in the web app:
 
 - `amount`: decimal string in the **wallet currency**, negative for expenses, positive for income
   (the client flips the sign by category type).
-- `usdValue`: USD rate of the wallet currency (from `currencies/{code}.usdExchangeRate`) and the
-  amount in USD.
+- `usdValue`: USD rate of the wallet currency and the amount in USD. `currencies/{code}`
+  has `usdExchangeRate` = units of the currency per 1 USD (CZK: about `22.37`). The web app
+  writes `exchangeRate = 1 / usdExchangeRate` and `amount = amount / usdExchangeRate`, each
+  rounded to 8 decimals (verified 2026-11-30, TREK-69).
 - Foreign currency: `customCurrencyValue{currency, exchangeRate, amount}` holds the original
   amount; `amount` is then converted to the wallet currency.
 - `madeAt`: Firestore timestamp (UTC). The web app uses the chosen date with the current time of
@@ -169,8 +171,18 @@ Observed document of a transaction created in the web app:
   updateTransforms: [{fieldPath: "updatedAt", setToServerValue: "REQUEST_TIME"}]}]}`.
   Fields use Firestore REST typed values (`stringValue`, `integerValue`, `timestampValue`,
   `mapValue`). **Verified** for creating a regular expense.
-- **Update / delete**: not tested. Update is the same `commit` with an `updateMask`; delete is a
-  `delete` write. Check what the web app writes to `deletedDocuments` before deleting.
+- **Delete** (verified 2026-11-30, TREK-69): the web app deletes a regular transaction with a
+  plain Firestore `delete` in a batch commit (`removeTransactionOrTemplate` in the bundle); it
+  does not write to `deletedDocuments` itself (the clients only read that collection, so it is
+  presumably filled on Spendee's side). Over REST: `POST .../documents:commit` with
+  `{writes: [{delete: <name>, currentDocument: {exists: true}}]}` works. Deleting a document
+  that no longer exists returns **HTTP 403** ("Missing or insufficient permissions"), not 404,
+  so check existence first (`POST .../documents:batchGet` returns `found` or `missing` per
+  document). Bank wallets refuse deletes in the web app; the ledger CLI refuses them too.
+- **Security rules accept only the web app's fields** (verified 2026-11-30, TREK-69): a
+  transaction with one extra field (`spundeeBatch`) is rejected with HTTP 403; the same document
+  without it is accepted. Writes must reproduce the web app's shape exactly. See ADR-0009.
+- **Update**: not tested. It is the same `commit` with an `updateMask`.
 
 ## Other `api.spendee.com` endpoints
 
@@ -228,8 +240,15 @@ transaction "REST test" of -42 in the first wallet. Use only with the test accou
 Result of the run on 2026-11-30: all steps `ok` (sign-in, Spendee login, token refresh, read,
 create, read back); the created transaction was visible in the web app.
 
+## Ledger CLI
+
+TREK-69 turned this into a Dart client and the `ledger` CLI
+([`packages/spundee_ledger`](../../packages/spundee_ledger/README.md)), used by Claude chat
+entry sessions (ADR-0006). It reads wallets, categories and transactions (`runQuery` on
+`madeAt` per wallet), creates transactions in one commit and deletes them.
+
 ## Open points (follow-up tasks)
 
 - Google sign-in for the owner's real account (REST `signInWithIdp`): TREK-65.
-- Update and delete, `deletedDocuments`, transfers, labels, recurring templates, incremental query on `updatedAt` and paging over a large history: TREK-66.
+- Update, the content of `deletedDocuments`, transfers, labels, recurring templates, incremental query on `updatedAt` and paging over a large history: TREK-66.
 - Terms of service review: TREK-67.

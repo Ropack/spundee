@@ -57,3 +57,6 @@ app.*.map.json
 
 # Spendee proof-of-concept output (test account data)
 tool/spendee/out/
+
+# Ledger CLI build output (tool/ledger.cmd)
+packages/spundee_ledger/build/
