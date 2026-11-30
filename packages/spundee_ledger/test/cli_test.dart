@@ -22,12 +22,13 @@ class Harness {
         promptSecret: (_) => secretAnswer,
       ),
       out: lines.add,
-      clock: () => DateTime.utc(2026, 11, 30, 19, 5, 7),
+      clock: () => now,
       random: Random(1),
     );
   }
 
   final fake = FakeSpendee();
+  DateTime now = DateTime.utc(2026, 11, 30, 19, 5, 7);
   final journal = MemoryBatchJournal();
   final MemoryTokenStore store;
   late final LedgerCli cli;
@@ -83,6 +84,34 @@ void main() {
       expect(h.store.token, isNotNull);
       expect(h.lines.single, isNot(contains('secret')));
       expect(h.lines.single, isNot(contains(h.store.token)));
+    });
+
+    test('uses the environment pair only without --email', () async {
+      final h = Harness(
+        token: null,
+        env: {
+          'SPENDEE_TEST_EMAIL': 'test@example.com',
+          'SPENDEE_TEST_PASSWORD': 'wrong-for-other-account',
+        },
+      )..secretAnswer = 'secret';
+      final (code, _) = await h.run(['login', '--email', 'other@example.com']);
+      expect(code, 0, reason: h.lines.single);
+      final signIn = h.fake.requests.first;
+      expect(
+        jsonDecode(signIn.body),
+        containsPair('email', 'other@example.com'),
+      );
+      expect(jsonDecode(signIn.body), containsPair('password', 'secret'));
+    });
+
+    test('does not use a lone environment email', () async {
+      final h = Harness(
+        token: null,
+        env: {'SPENDEE_TEST_EMAIL': 'test@example.com'},
+      )..secretAnswer = 'secret';
+      final (code, out) = await h.run(['login']);
+      expect(code, 1, reason: 'prompted for the email, no terminal');
+      expect(errorOf(out)['code'], 'login_needs_terminal');
     });
 
     test('reads the test credentials from the environment', () async {
@@ -442,6 +471,193 @@ void main() {
       (code, out) = await h.run(['undo-batch', 'b1']);
       expect(errorOf(out)['code'], 'wrong_account');
       expect(h.fake.commits, hasLength(1));
+    });
+  });
+
+  group('robustness', () {
+    const input =
+        '[{"wallet": "Hotovost", "category": "cat-food", "amount": 1, '
+        '"date": "2026-11-30"}, {"wallet": "Hotovost", "category": '
+        '"cat-food", "amount": 2, "date": "2026-11-30"}]';
+
+    test('unexpected errors become one JSON line with code internal', () async {
+      final h = Harness();
+      // The harness readFile throws a StateError for unknown paths.
+      final (code, out) = await h.run(['create', '--file', 'missing.json']);
+      expect(code, 1);
+      expect(errorOf(out)['code'], 'internal');
+    });
+
+    test('transport errors become network_error', () async {
+      final h = Harness();
+      h.fake.offline = true;
+      final (code, out) = await h.run(['wallets']);
+      expect(code, 1);
+      expect(errorOf(out)['code'], 'network_error');
+    });
+
+    test('the journal is written before the commit', () async {
+      final h = Harness()..files['in.json'] = input;
+      h.journal.failSave = LedgerException('journal_write_failed', 'disk full');
+      final (code, out) = await h.run(['create', '--file', 'in.json']);
+      expect(code, 1);
+      expect(errorOf(out)['code'], 'journal_write_failed');
+      expect(h.fake.commits, isEmpty, reason: 'nothing written to Spendee');
+    });
+
+    test('a commit with unknown outcome leaves a pending batch', () async {
+      final h = Harness()..files['in.json'] = input;
+      h.fake.dropCommit = true;
+      final (code, out) = await h.run([
+        'create',
+        '--file',
+        'in.json',
+        '--batch',
+        'b1',
+      ]);
+      expect(code, 1);
+      expect(errorOf(out)['code'], 'write_unknown');
+      expect(errorOf(out)['details'], {'batch': 'b1'});
+      expect(errorOf(out)['message'], contains('list --batch b1'));
+      final record = h.journal.records['b1']!;
+      expect(record.status, BatchStatus.pending);
+      expect(record.transactions, hasLength(2));
+
+      var (_, listed) = await h.run(['list', '--batch', 'b1']);
+      expect(listed['status'], 'pending');
+      expect(listOf(listed, 'missing'), hasLength(2));
+
+      // The write did reach Spendee after all.
+      h.fake.existing.addAll(record.refs.map((r) => r.id));
+      (_, listed) = await h.run(['list', '--batch', 'b1']);
+      expect(listed['status'], 'committed');
+      expect(h.journal.records['b1']!.status, BatchStatus.committed);
+
+      final (again, _) = await h.run([
+        'create',
+        '--file',
+        'in.json',
+        '--batch',
+        'b1',
+      ]);
+      expect(again, 1, reason: 'a pending or committed batch id is not reused');
+    });
+
+    test('a refused commit marks the batch failed and frees its id', () async {
+      final h = Harness()..files['in.json'] = input;
+      h.fake.commitStatus = 400;
+      var (code, out) = await h.run([
+        'create',
+        '--file',
+        'in.json',
+        '--batch',
+        'b1',
+      ]);
+      expect(code, 1);
+      expect(errorOf(out)['code'], 'write_failed');
+      expect(h.journal.records['b1']!.status, BatchStatus.failed);
+
+      h.fake.commitStatus = 200;
+      (code, out) = await h.run([
+        'create',
+        '--file',
+        'in.json',
+        '--batch',
+        'b1',
+      ]);
+      expect(code, 0, reason: h.lines.single);
+      expect(h.journal.records['b1']!.status, BatchStatus.committed);
+      final (_, listed) = await h.run(['batches']);
+      expect(listOf(listed, 'batches').single['status'], 'committed');
+    });
+
+    test('dry run checks the exchange rate too', () async {
+      final h = Harness()..files['in.json'] = input;
+      h.fake.currencyMissing = true;
+      final (code, out) = await h.run([
+        'create',
+        '--file',
+        'in.json',
+        '--dry-run',
+      ]);
+      expect(code, 1);
+      expect(errorOf(out)['code'], 'unknown_currency');
+    });
+
+    test('delete refuses transfers and unknown shapes', () async {
+      final h = Harness();
+      h.fake.existing.addAll(['tx-1', 'tx-t', 'tx-v']);
+      h.fake.overrides['tx-t'] = {
+        'type': {'stringValue': 'transfer'},
+      };
+      h.fake.overrides['tx-v'] = {
+        'modelVersion': {'integerValue': '2'},
+      };
+      final (code, out) = await h.run([
+        'delete',
+        '--wallet',
+        'Hotovost',
+        '--id',
+        'tx-1',
+        '--id',
+        'tx-t',
+        '--id',
+        'tx-v',
+      ]);
+      expect(code, 1);
+      expect(errorOf(out)['code'], 'unsafe_delete');
+      final ids = [
+        for (final d in errorOf(out)['details']! as List) (d as Map)['id'],
+      ];
+      expect(ids, ['tx-t', 'tx-v']);
+      expect(h.fake.commits, isEmpty);
+    });
+
+    test('undo-batch refuses a transaction changed into a transfer', () async {
+      final h = Harness()..files['in.json'] = input;
+      final (_, created) = await h.run([
+        'create',
+        '--file',
+        'in.json',
+        '--batch',
+        'b1',
+      ]);
+      final ids = [
+        for (final t in listOf(created, 'transactions')) t['id']! as String,
+      ];
+      h.fake.existing.addAll(ids);
+      h.fake.overrides[ids.first] = {
+        'type': {'stringValue': 'transfer'},
+      };
+      final (code, out) = await h.run(['undo-batch', 'b1']);
+      expect(code, 1);
+      expect(errorOf(out)['code'], 'unsafe_delete');
+      expect(h.fake.commits, hasLength(1), reason: 'only the create');
+    });
+
+    test('repeated undo-batch keeps the first undoneAt', () async {
+      final h = Harness()..files['in.json'] = input;
+      await h.run(['create', '--file', 'in.json', '--batch', 'b1']);
+      await h.run(['undo-batch', 'b1']);
+      final first = h.journal.records['b1']!.undoneAt;
+      h.now = h.now.add(const Duration(hours: 1));
+      await h.run(['undo-batch', 'b1']);
+      expect(h.journal.records['b1']!.undoneAt, first);
+    });
+
+    test('batch ids cannot leave the journal directory', () async {
+      final h = Harness();
+      for (final args in [
+        ['undo-batch', r'..\spendee-auth'],
+        ['undo-batch', '--batch', '../spendee-auth'],
+        ['list', '--batch', '.hidden'],
+        ['create', '--file', 'x', '--batch', 'a..b'],
+      ]) {
+        h.files['x'] = input;
+        final (code, out) = await h.run(args);
+        expect(code, 1, reason: '$args');
+        expect(errorOf(out)['code'], 'invalid_batch', reason: '$args');
+      }
     });
   });
 }

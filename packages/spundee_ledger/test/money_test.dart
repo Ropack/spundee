@@ -13,7 +13,16 @@ void main() {
     });
 
     test('rejects more than two decimals and non-numbers', () {
-      for (final v in <Object?>['1.234', 'abc', '', null, true, double.nan]) {
+      for (final v in <Object?>[
+        '1.234',
+        'abc',
+        '',
+        null,
+        true,
+        double.nan,
+        '99999999999999999999999',
+        1e30,
+      ]) {
         expect(
           () => parseAmountMinor(v),
           throwsA(isA<LedgerException>()),

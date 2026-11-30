@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'ledger.dart';
 import 'token_store.dart';
 
 /// Keeps the refresh token in a JSON file outside the repository, by default
@@ -36,17 +37,34 @@ class FileTokenStore implements TokenStore {
   @override
   Future<String?> read() async {
     if (!file.existsSync()) return null;
-    final data = jsonDecode(await file.readAsString());
-    if (data is Map && data['refreshToken'] is String) {
-      return data['refreshToken'] as String;
+    try {
+      final data = jsonDecode(await file.readAsString());
+      if (data is Map && data['refreshToken'] is String) {
+        return data['refreshToken'] as String;
+      }
+    } on FormatException {
+      // Reported below.
+    } on FileSystemException {
+      // Reported below.
     }
-    return null;
+    throw LedgerException(
+      'token_store_corrupt',
+      'The stored login ${file.path} cannot be read. The owner runs '
+          '`ledger login` again.',
+    );
   }
 
   @override
   Future<void> write(String refreshToken) async {
-    await file.parent.create(recursive: true);
-    await file.writeAsString(jsonEncode({'refreshToken': refreshToken}));
+    try {
+      await file.parent.create(recursive: true);
+      await file.writeAsString(jsonEncode({'refreshToken': refreshToken}));
+    } on FileSystemException catch (e) {
+      throw LedgerException(
+        'token_store_write_failed',
+        'Could not store the login in ${file.path}: ${e.message}',
+      );
+    }
   }
 
   @override

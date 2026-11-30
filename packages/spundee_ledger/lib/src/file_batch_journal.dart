@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'batch_journal.dart';
+import 'ledger.dart';
 
 /// Keeps one JSON file per batch in a directory, by default
 /// `%APPDATA%\spundee\batches` (see `FileTokenStore.defaultHome`).
@@ -13,18 +14,32 @@ class FileBatchJournal implements BatchJournal {
   @override
   String get location => directory.path;
 
-  File _file(String batch) =>
-      File('${directory.path}${Platform.pathSeparator}$batch.json');
+  File _file(String batch) => File(
+    '${directory.path}${Platform.pathSeparator}${validateBatchId(batch)}.json',
+  );
 
   @override
   Future<bool> exists(String batch) async => _file(batch).existsSync();
 
   @override
   Future<void> save(BatchRecord record) async {
-    await directory.create(recursive: true);
-    await _file(record.batch).writeAsString(
-      const JsonEncoder.withIndent('  ').convert(record.toJson()),
-    );
+    final file = _file(record.batch);
+    try {
+      await directory.create(recursive: true);
+      // Write a temporary file and rename it, so a crash never leaves a
+      // half-written record.
+      final tmp = File('${file.path}.tmp');
+      await tmp.writeAsString(
+        const JsonEncoder.withIndent('  ').convert(record.toJson()),
+        flush: true,
+      );
+      await tmp.rename(file.path);
+    } on FileSystemException catch (e) {
+      throw LedgerException(
+        'journal_write_failed',
+        'Could not write the batch journal ${file.path}: ${e.message}',
+      );
+    }
   }
 
   @override
@@ -46,7 +61,22 @@ class FileBatchJournal implements BatchJournal {
     return records..sort((a, b) => b.createdAt.compareTo(a.createdAt));
   }
 
-  static Future<BatchRecord> _read(File file) async => BatchRecord.fromJson(
-    (jsonDecode(await file.readAsString()) as Map).cast<String, Object?>(),
-  );
+  static Future<BatchRecord> _read(File file) async {
+    try {
+      return BatchRecord.fromJson(
+        (jsonDecode(await file.readAsString()) as Map).cast<String, Object?>(),
+      );
+    } on Object catch (e) {
+      if (e is! FormatException &&
+          e is! TypeError &&
+          e is! ArgumentError &&
+          e is! FileSystemException) {
+        rethrow;
+      }
+      throw LedgerException(
+        'journal_corrupt',
+        'The batch journal file ${file.path} cannot be read: $e',
+      );
+    }
+  }
 }

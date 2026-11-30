@@ -39,6 +39,21 @@ class FakeSpendee {
   /// Transaction ids (in wallet-cash) that `:batchGet` reports as found.
   final existing = <String>{};
 
+  /// Field overrides per transaction id for `:batchGet` answers.
+  final overrides = <String, Map<String, Object?>>{};
+
+  /// HTTP status of `:commit` answers.
+  int commitStatus = 200;
+
+  /// When true, every request fails with a transport error.
+  bool offline = false;
+
+  /// When true, the commit fails with a transport error after it was sent.
+  bool dropCommit = false;
+
+  /// When true, `currencies/CZK` does not exist.
+  bool currencyMissing = false;
+
   /// Response for `:runQuery` calls, keyed by a substring of the body.
   final queryResponses = <String, String>{};
 
@@ -57,6 +72,7 @@ class FakeSpendee {
 
   Future<http.Response> _handle(http.Request request) async {
     requests.add(request);
+    if (offline) throw http.ClientException('Connection refused', request.url);
     final url = request.url;
     final path = Uri.decodeComponent(url.path);
     http.Response json(String body, [int status = 200]) => http.Response(
@@ -107,6 +123,7 @@ class FakeSpendee {
         return json(fixture('categories.json'));
       }
       if (path.endsWith('/currencies/CZK')) {
+        if (currencyMissing) return json('{"error":{"code":404}}', 404);
         return json(fixture('currency_czk.json'));
       }
       if (path.endsWith(':runQuery')) {
@@ -117,7 +134,15 @@ class FakeSpendee {
         }
         return json(fixture('run_query_empty.json'));
       }
-      if (path.endsWith(':commit')) return json(fixture('commit_ok.json'));
+      if (path.endsWith(':commit')) {
+        if (dropCommit) {
+          throw http.ClientException('Connection reset', request.url);
+        }
+        if (commitStatus != 200) {
+          return json('{"error":{"message":"commit refused"}}', commitStatus);
+        }
+        return json(fixture('commit_ok.json'));
+      }
       if (path.endsWith(':batchGet')) {
         final names = (jsonDecode(request.body) as Map)['documents'] as List;
         final template =
@@ -129,7 +154,14 @@ class FakeSpendee {
             for (final name in names.cast<String>())
               existing.contains(name.split('/').last)
                   ? {
-                      'found': {...template, 'name': name},
+                      'found': {
+                        ...template,
+                        'name': name,
+                        'fields': {
+                          ...(template['fields'] as Map),
+                          ...?overrides[name.split('/').last],
+                        },
+                      },
                     }
                   : {'missing': name},
           ]),

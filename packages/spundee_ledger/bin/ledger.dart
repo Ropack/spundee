@@ -17,7 +17,7 @@ Future<void> main(List<String> arguments) async {
     ),
     io: CliIo(
       environment: Platform.environment,
-      readFile: (path) => File(path).readAsString(),
+      readFile: _readFile,
       readStdin: () => utf8.decodeStream(stdin),
       prompt: (q) => _ask(q, secret: false),
       promptSecret: (q) => _ask(q, secret: true),
@@ -26,8 +26,40 @@ Future<void> main(List<String> arguments) async {
   );
   try {
     exitCode = await cli.run(arguments);
+  } on Object catch (e) {
+    // LedgerCli.run already maps every error; this is the last resort so
+    // stdout always carries one JSON line.
+    stdout.writeln(
+      asciiJson(
+        jsonEncode({
+          'ok': false,
+          'error': {'code': 'internal', 'message': 'Unexpected error: $e'},
+        }),
+      ),
+    );
+    exitCode = 1;
   } finally {
     client.close();
+  }
+}
+
+Future<String> _readFile(String path) async {
+  final file = File(path);
+  if (!file.existsSync()) {
+    throw LedgerException('file_not_found', 'Input file "$path" not found.');
+  }
+  try {
+    return await file.readAsString();
+  } on FileSystemException catch (e) {
+    throw LedgerException(
+      'file_read_failed',
+      'Cannot read "$path": ${e.message}',
+    );
+  } on FormatException {
+    throw LedgerException(
+      'file_read_failed',
+      'Input file "$path" is not valid UTF-8.',
+    );
   }
 }
 

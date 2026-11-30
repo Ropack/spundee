@@ -150,6 +150,7 @@ void main() {
     test('creates transactions in exactly the web app shape', () async {
       final created = await ledger.create([
         NewTransaction(
+          id: ledger.newTransactionId(),
           walletId: 'wallet-cash',
           categoryId: 'cat-food',
           amountMinor: -15000,
@@ -158,6 +159,7 @@ void main() {
           note: 'Oběd',
         ),
         NewTransaction(
+          id: ledger.newTransactionId(),
           walletId: 'wallet-cash',
           categoryId: 'cat-salary',
           amountMinor: 100000,
@@ -227,6 +229,7 @@ void main() {
       await expectLater(
         ledger.create([
           NewTransaction(
+            id: ledger.newTransactionId(),
             walletId: 'wallet-bank',
             categoryId: 'cat-food',
             amountMinor: -100,
@@ -287,6 +290,64 @@ void main() {
               'wallets/wallet-cash/transactions/gone',
         ],
       });
+    });
+
+    test('reports a commit with an unknown outcome as write_unknown', () async {
+      NewTransaction tx() => NewTransaction(
+        id: ledger.newTransactionId(),
+        walletId: 'wallet-cash',
+        categoryId: 'cat-food',
+        amountMinor: -100,
+        madeAt: DateTime.utc(2026, 11, 30),
+        timezoneOffsetSeconds: 3600,
+      );
+      fake.dropCommit = true;
+      await expectLater(
+        ledger.create([tx()]),
+        throwsA(
+          isA<LedgerException>().having((e) => e.code, 'code', 'write_unknown'),
+        ),
+      );
+      fake
+        ..dropCommit = false
+        ..commitStatus = 503;
+      await expectLater(
+        ledger.create([tx()]),
+        throwsA(
+          isA<LedgerException>().having((e) => e.code, 'code', 'write_unknown'),
+        ),
+      );
+      fake.commitStatus = 400;
+      await expectLater(
+        ledger.create([tx()]),
+        throwsA(
+          isA<LedgerException>().having((e) => e.code, 'code', 'write_failed'),
+        ),
+      );
+    });
+
+    test('reports transport errors on reads as network_error', () async {
+      fake.offline = true;
+      await expectLater(
+        ledger.wallets(),
+        throwsA(
+          isA<LedgerException>().having((e) => e.code, 'code', 'network_error'),
+        ),
+      );
+    });
+
+    test('reads modelVersion for the delete safety check', () async {
+      fake.existing.addAll(['tx-1', 'tx-t']);
+      fake.overrides['tx-t'] = {
+        'type': {'stringValue': 'transfer'},
+      };
+      final found = await ledger.find([
+        const TransactionRef(walletId: 'wallet-cash', id: 'tx-1'),
+        const TransactionRef(walletId: 'wallet-cash', id: 'tx-t'),
+      ]);
+      expect(found.first.modelVersion, 1);
+      expect(found.first.safeToDelete, isTrue);
+      expect(found.last.safeToDelete, isFalse);
     });
 
     test('reports Firestore errors with the HTTP status', () async {
