@@ -18,9 +18,10 @@ Details: [docs/research/spendee-api.md](../research/spendee-api.md).
 ## Related decisions
 
 - ADR-0001 — process only; this record follows it.
-- Other records (product scope, sync backend) are on unmerged branches at the time of writing;
-  the backend and sync decision (TREK-13) and the Spendee sync design (TREK-35) must build on
-  this record, not contradict it.
+- ADR-0002 — product scope: two-way Spendee sync, prototyped on a test account. This record
+  chooses how that sync talks to Spendee; it is consistent with ADR-0002.
+- The backend and sync decision (TREK-13) and the Spendee sync design (TREK-35) are not decided
+  yet; they must build on this record, not contradict it.
 
 ## Options considered
 
