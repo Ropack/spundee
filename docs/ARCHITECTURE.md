@@ -82,7 +82,8 @@ membership. The full model is designed in TREK-16.
 Voice and photo entry runs in a Claude chat, not in the app
 ([ADR-0006](decisions/0006-claude-chat-as-entry-engine.md)). Claude uses a skill and a small
 ledger CLI (Spendee first, Spundee later, behind a ledger adapter). Entry sessions work in the
-isolated `entry/` folder, which holds only entry instructions and skills, no app context.
+isolated `entry/` folder, which holds only entry instructions and skills, no app context
+([entry workspace](entry-workspace.md)).
 
 ## Testing
 
