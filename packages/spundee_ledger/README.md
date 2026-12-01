@@ -23,8 +23,9 @@ Call the wrapper [`tool/ledger.cmd`](../../tool/ledger.cmd) from anywhere, for e
 ```
 
 The wrapper builds a native executable (`build/ledger.exe`, gitignored) when the sources changed
-(about 20 s, messages on stderr) and runs it (about 0.4 s per call). Callers need to know only
-the wrapper path and this contract.
+(about 20 s, messages on stderr) and runs it (about 0.4 s per call). Every build starts with
+`dart pub get`, so a missing or stale package configuration needs no manual step. Callers need to
+know only the wrapper path and this contract.
 
 ## Command contract
 
