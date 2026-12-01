@@ -104,14 +104,20 @@ class FakeSpendee {
       if (token == 'revoked') {
         return json('{"error":{"message":"TOKEN_EXPIRED"}}', 400);
       }
-      final withClaim = spendeeLoginCalled || !claimAfterLogin;
+      // Tokens starting with `google` belong to a Google account whose web
+      // session already ran the Spendee login.
+      final google = token!.startsWith('google');
+      final withClaim = google || spendeeLoginCalled || !claimAfterLogin;
       return json(
         jsonEncode({
           'id_token': fakeJwt({
-            'email': 'test@example.com',
-            if (withClaim) 'user_uuid': 'user-1',
+            'email': google ? 'google@example.com' : 'test@example.com',
+            if (withClaim) 'user_uuid': google ? 'user-g' : 'user-1',
+            'firebase': {
+              'sign_in_provider': google ? 'google.com' : 'password',
+            },
           }),
-          'refresh_token': 'refresh-$refreshCount',
+          'refresh_token': '${google ? 'google-' : ''}refresh-$refreshCount',
         }),
       );
     }

@@ -46,9 +46,10 @@ given by **id or by name** (case-insensitive, must be unique; only active catego
 
 | Command | Result |
 |---|---|
-| `login [--email E]` | **Owner only**, in a terminal. Signs in, stores the refresh token. |
+| `login [--email E]` | **Owner only**, in a terminal. Signs in with email and password, stores the refresh token. `account`, `tokenStore`, `replacedPreviousLogin` |
+| `login --google` | **Owner only**, in a terminal. Google accounts: stores the pasted refresh token of a web session (see [Google accounts](#google-accounts)). Same result as `login`. |
 | `logout` | Forgets the stored login. |
-| `whoami` | `account: {userId, email}` |
+| `whoami` | `account: {userId, email, signInProvider}`, `tokenStore`. `signInProvider` is `password` or `google.com`. |
 | `wallets` | `wallets: [{id, name, currency, type, status, writable}]` |
 | `categories [--all]` | `categories: [{id, name, type: expense\|income, state, color, image}]`; active only unless `--all` |
 | `list --from D --to D [--wallet W]` | `transactions: [Transaction]`, both days inclusive, sorted by time |
@@ -136,7 +137,7 @@ transfer would orphan the other side, and an unknown shape means Spendee changed
 ### Error codes
 
 `usage`, `internal`, `network_error`, `not_logged_in`, `login_expired`, `login_needs_terminal`,
-`login_failed`, `token_store_corrupt`, `token_store_write_failed`, `file_not_found`,
+`login_failed`, `invalid_refresh_token`, `token_store_corrupt`, `token_store_write_failed`, `file_not_found`,
 `file_read_failed`, `invalid_json`, `invalid_input`, `unknown_field`, `missing_field`, `invalid_amount`,
 `invalid_date`, `invalid_time`, `invalid_range`, `invalid_batch`, `batch_exists`,
 `unknown_wallet`, `ambiguous_wallet`, `unknown_category`, `ambiguous_category`,
@@ -148,7 +149,7 @@ transfer would orphan the other side, and an unknown shape means Spendee changed
 `spendee_login_failed`, `unexpected_response`, `build_failed` (wrapper).
 
 On `not_logged_in`, `login_expired` or `token_store_corrupt`, stop and ask the owner to run
-`tool\ledger.cmd login` in a terminal. `network_error` is safe to retry; `write_unknown` is
+`tool\ledger.cmd login` (or `login --google` for a Google account) in a terminal. `network_error` is safe to retry; `write_unknown` is
 not (see Batches).
 
 ## Credentials and local state
@@ -159,5 +160,36 @@ not (see Batches).
   Claude never handles the password. Use only the Spendee **test account** until the owner
   decides otherwise (ADR-0006).
 - Only the refresh token is stored: `%APPDATA%\spundee\spendee-auth.json`. Each call exchanges
-  it for a one-hour ID token; nothing else is cached.
+  it for a one-hour ID token; nothing else is cached. The refresh token does not expire on its
+  own; it stops working when the account's sessions are revoked (password change, Google
+  security settings). Then calls fail with `login_expired` and the owner logs in again.
+- **One login is stored.** A `login` of another account (for example the Google test account
+  after the email test account) **replaces** the stored token; the result says
+  `replacedPreviousLogin: true`. Check `whoami` (`email`, `signInProvider`) to see which account
+  the CLI uses. Batches of the other account cannot be undone until it is logged in again
+  (`wrong_account`).
+
+### Google accounts
+
+Spendee's Google OAuth client allows no local redirect, so the CLI cannot open the Google
+sign-in itself ([ADR-0010](../../docs/decisions/0010-google-sign-in-by-refresh-token-handover.md)).
+Instead the owner hands over the Firebase refresh token of a signed-in web session:
+
+1. Run `tool\ledger.cmd login --google` in a terminal. It prints these steps and a one-line
+   console snippet, then waits for the token (input is not shown).
+2. Open a **private** browser window and sign in at <https://app.spendee.com> with Google.
+3. Press F12, open the **Console** tab and run the snippet (Chrome may ask you to type
+   `allow pasting` first). It copies `stsTokenManager.refreshToken` of the signed-in user to
+   the clipboard and prints only the account email.
+   Without the snippet: **Application** tab, IndexedDB, `firebaseLocalStorageDb`,
+   `firebaseLocalStorage`, entry `firebase:authUser:...`, value `stsTokenManager.refreshToken`.
+4. Close the private window **without signing out**, so the CLI's session is separate from your
+   everyday browser session.
+5. Paste the token into the terminal and press Enter. Then copy something else to clear the
+   clipboard.
+
+The CLI checks the token with a refresh, completes the Spendee login if needed and stores the
+rotated token. There is no environment-variable or file input for it. A pasted ID token
+(`eyJ...`) or a value with spaces is refused with `invalid_refresh_token`; a revoked or
+incomplete token with `login_failed`. Neither changes the stored login.
 - `SPUNDEE_LEDGER_HOME` overrides the `%APPDATA%\spundee` directory (token and journal).

@@ -42,3 +42,4 @@ Not needed for local implementation details that are easy to change and affect o
 | [0005](0005-spendee-integration-via-firestore.md) | Integrate with Spendee through its Firestore backend | Accepted |
 | [0006](0006-claude-chat-as-entry-engine.md) | Claude chat as the engine for voice and photo entry | Accepted |
 | [0009](0009-ledger-batch-journal.md) | Record ledger batches in a local journal, not in Spendee | Accepted |
+| [0010](0010-google-sign-in-by-refresh-token-handover.md) | Google sign-in by handing over a web session's refresh token | Proposed |

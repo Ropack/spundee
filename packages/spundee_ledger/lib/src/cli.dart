@@ -20,6 +20,13 @@ abstract interface class LedgerBackend {
   /// Signs in and stores the refresh token. Returns the account.
   Future<LedgerAccount> login(String email, String password);
 
+  /// Signs in with a refresh token the owner copied from a signed-in web
+  /// session (Google accounts) and stores it. Returns the account.
+  Future<LedgerAccount> loginWithRefreshToken(String refreshToken);
+
+  /// Whether a login is stored (a new login replaces it).
+  Future<bool> hasStoredLogin();
+
   /// Forgets the stored login.
   Future<void> logout();
 
@@ -134,8 +141,18 @@ class LedgerCli {
   // ---------------------------------------------------------------- commands
 
   Future<Map<String, Object?>> _login(List<String> args) async {
-    final r = (ArgParser()..addOption('email')).parse(args);
+    final r =
+        (ArgParser()
+              ..addOption('email')
+              ..addFlag('google', negatable: false))
+            .parse(args);
     _noRest(r);
+    if (r.flag('google')) {
+      if (r.option('email') != null) {
+        throw _UsageException('Use either --google or --email.');
+      }
+      return _loginGoogle();
+    }
     // The test credentials from the environment are used only as a pair and
     // only when no other account is named with --email.
     final envEmail = _env('SPENDEE_TEST_EMAIL');
@@ -158,9 +175,34 @@ class LedgerCli {
             'SPENDEE_TEST_PASSWORD). The owner runs `ledger login` themselves.',
       );
     }
+    final replaced = await backend.hasStoredLogin();
     final account = await backend.login(email, password);
-    return {'account': account.toJson(), 'tokenStore': backend.tokenLocation};
+    return _loggedIn(account, replaced);
   }
+
+  /// Google accounts: the owner signs in to the Spendee web app with Google
+  /// and pastes the Firebase refresh token of that session (ADR-0010). There
+  /// is no environment-variable fallback: the token is pasted at a prompt.
+  Future<Map<String, Object?>> _loginGoogle() async {
+    final token = io.promptSecret(googleLoginHelp);
+    if (token == null || token.trim().isEmpty) {
+      throw LedgerException(
+        'login_needs_terminal',
+        'Google login needs an interactive terminal. The owner runs '
+            '`ledger login --google` themselves.',
+      );
+    }
+    final replaced = await backend.hasStoredLogin();
+    final account = await backend.loginWithRefreshToken(token);
+    return _loggedIn(account, replaced);
+  }
+
+  Map<String, Object?> _loggedIn(LedgerAccount account, bool replaced) => {
+    'account': account.toJson(),
+    'tokenStore': backend.tokenLocation,
+    // Only one login is stored: a login replaces the previous account's.
+    'replacedPreviousLogin': replaced,
+  };
 
   Future<Map<String, Object?>> _logout(List<String> args) async {
     _noRest(ArgParser().parse(args));
@@ -171,7 +213,10 @@ class LedgerCli {
   Future<Map<String, Object?>> _whoami(List<String> args) async {
     _noRest(ArgParser().parse(args));
     final ledger = await backend.open();
-    return {'account': (await ledger.account()).toJson()};
+    return {
+      'account': (await ledger.account()).toJson(),
+      'tokenStore': backend.tokenLocation,
+    };
   }
 
   Future<Map<String, Object?>> _wallets(List<String> args) async {
@@ -771,9 +816,41 @@ class _UsageException implements Exception {
 }
 
 /// Short usage text, also returned by `ledger help`.
+/// Browser console snippet that copies the Firebase refresh token of the
+/// signed-in Spendee web session to the clipboard (`copy` is a DevTools
+/// console helper). It prints only the account email, never the token.
+const googleTokenSnippet =
+    '(async()=>{const d=await new Promise((r,j)=>{const q=indexedDB.open('
+    "'firebaseLocalStorageDb');q.onsuccess=()=>r(q.result);q.onerror=()=>"
+    'j(q.error)});const a=await new Promise((r,j)=>{const q=d.transaction('
+    "'firebaseLocalStorage').objectStore('firebaseLocalStorage').getAll();"
+    'q.onsuccess=()=>r(q.result);q.onerror=()=>j(q.error)});const u=a.find('
+    "x=>String(x.fbase_key).startsWith('firebase:authUser:'));if(!u){"
+    "console.log('Not signed in.');return}copy(u.value.stsTokenManager."
+    "refreshToken);console.log('Refresh token copied for '+u.value.email)})()";
+
+/// Instructions shown (on stderr) by `login --google`.
+const googleLoginHelp =
+    '''
+Spendee Google sign-in (ADR-0010). Only the refresh token is stored; it
+replaces any login stored before.
+ 1. Open a private browser window and sign in at https://app.spendee.com
+    with Google.
+ 2. Press F12, open the Console tab and run this snippet (it copies the
+    refresh token to the clipboard and prints only the account email):
+
+$googleTokenSnippet
+
+ 3. Close the private window without signing out.
+ 4. Paste the token here (it is not shown) and press Enter. Then copy
+    something else to clear the clipboard.
+Refresh token: ''';
+
 const usage = '''
 ledger <command> [options] [--pretty]
   login [--email E]                 owner only: sign in, store refresh token
+  login --google                    owner only: paste the refresh token of a
+                                    Google web session (see README)
   logout                            forget the stored login
   whoami                            show the signed-in account
   wallets                           list wallets

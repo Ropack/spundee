@@ -20,8 +20,11 @@ class SpendeeLedger implements LedgerAdapter {
   List<LedgerWallet>? _wallets;
 
   @override
-  Future<LedgerAccount> account() async =>
-      LedgerAccount(userId: _user, email: _fs.session.email);
+  Future<LedgerAccount> account() async => LedgerAccount(
+    userId: _user,
+    email: _fs.session.email,
+    signInProvider: _fs.session.signInProvider,
+  );
 
   @override
   Future<List<LedgerWallet>> wallets() async => _wallets ??= [

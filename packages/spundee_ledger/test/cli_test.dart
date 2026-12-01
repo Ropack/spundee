@@ -131,6 +131,111 @@ void main() {
       expect(code, 1);
       expect(errorOf(out)['code'], 'login_needs_terminal');
     });
+
+    test('reports that a login replaced the stored one', () async {
+      final h = Harness()
+        ..promptAnswer = 'test@example.com'
+        ..secretAnswer = 'secret';
+      final (code, out) = await h.run(['login']);
+      expect(code, 0);
+      expect(out['replacedPreviousLogin'], isTrue);
+      expect((out['account']! as Map)['signInProvider'], 'password');
+    });
+  });
+
+  group('login --google', () {
+    test('stores the rotated refresh token of the pasted one', () async {
+      final h = Harness(token: null)..secretAnswer = '  google-pasted\n';
+      final (code, out) = await h.run(['login', '--google']);
+      expect(code, 0, reason: h.lines.single);
+      expect(out['account'], {
+        'userId': 'user-g',
+        'email': 'google@example.com',
+        'signInProvider': 'google.com',
+      });
+      expect(out['replacedPreviousLogin'], isFalse);
+      expect(h.store.token, startsWith('google-refresh-'));
+      expect(h.fake.spendeeLoginCalled, isFalse, reason: 'claim already set');
+      expect(
+        h.fake.requests.single.bodyFields['refresh_token'],
+        'google-pasted',
+      );
+      expect(h.lines.single, isNot(contains('google-pasted')));
+      expect(h.lines.single, isNot(contains(h.store.token)));
+    });
+
+    test('replaces the email account and whoami shows it', () async {
+      final h = Harness()..secretAnswer = 'google-pasted';
+      final (_, login) = await h.run(['login', '--google']);
+      expect(login['replacedPreviousLogin'], isTrue);
+      final (code, out) = await h.run(['whoami']);
+      expect(code, 0);
+      expect(out['account'], containsPair('signInProvider', 'google.com'));
+      expect(out['account'], containsPair('email', 'google@example.com'));
+      expect(out['tokenStore'], 'memory');
+    });
+
+    test('runs the Spendee login when the claim is missing', () async {
+      final h = Harness(token: null)..secretAnswer = 'plain-token';
+      final (code, out) = await h.run(['login', '--google']);
+      expect(code, 0, reason: h.lines.single);
+      expect(h.fake.spendeeLoginCalled, isTrue);
+      expect((out['account']! as Map)['userId'], 'user-1');
+    });
+
+    test('rejects a revoked token and keeps the stored login', () async {
+      final h = Harness()..secretAnswer = 'revoked';
+      final (code, out) = await h.run(['login', '--google']);
+      expect(code, 1);
+      expect(errorOf(out)['code'], 'login_failed');
+      expect(h.store.token, 'refresh-0');
+    });
+
+    test('rejects a pasted ID token', () async {
+      final h = Harness(token: null)
+        ..secretAnswer = fakeJwt({'email': 'google@example.com'});
+      final (code, out) = await h.run(['login', '--google']);
+      expect(code, 1);
+      expect(errorOf(out)['code'], 'invalid_refresh_token');
+      expect(h.fake.requests, isEmpty);
+    });
+
+    test('rejects a value with spaces', () async {
+      final h = Harness(token: null)..secretAnswer = 'two words';
+      final (_, out) = await h.run(['login', '--google']);
+      expect(errorOf(out)['code'], 'invalid_refresh_token');
+    });
+
+    test('ignores the email test credentials and needs a terminal', () async {
+      final h = Harness(
+        token: null,
+        env: {
+          'SPENDEE_TEST_EMAIL': 'test@example.com',
+          'SPENDEE_TEST_PASSWORD': 'secret',
+        },
+      );
+      final (code, out) = await h.run(['login', '--google']);
+      expect(code, 1);
+      expect(errorOf(out)['code'], 'login_needs_terminal');
+      expect(h.fake.requests, isEmpty);
+    });
+
+    test('cannot be combined with --email', () async {
+      final (code, out) = await Harness().run([
+        'login',
+        '--google',
+        '--email',
+        'a@b.c',
+      ]);
+      expect(code, 2);
+      expect(errorOf(out)['code'], 'usage');
+    });
+
+    test('the console snippet copies only the refresh token', () {
+      expect(googleTokenSnippet, contains('stsTokenManager.refreshToken'));
+      expect(googleTokenSnippet, isNot(contains('accessToken')));
+      expect(googleLoginHelp, contains(googleTokenSnippet));
+    });
   });
 
   test('wallets and categories', () async {

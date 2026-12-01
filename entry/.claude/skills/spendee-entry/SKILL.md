@@ -23,7 +23,8 @@ The essentials:
   `list --batch B`, `batches [--limit N]`, `create --file F [--dry-run]`,
   `delete --wallet W --id T [--dry-run]`, `undo-batch --batch B [--dry-run]`.
 - Never run `login` or `logout`. On `not_logged_in` or `login_expired`: stop and ask the owner
-  to run `tool\ledger.cmd login` in a terminal on the PC, then continue.
+  to run `tool\ledger.cmd login` (or `login --google` for a Google account) in a terminal on
+  the PC, then continue. Never ask for or accept a refresh token in the chat.
 
 ## 0. Start of the session
 
@@ -32,8 +33,11 @@ Run `whoami`, `wallets` and `categories` once and keep the results for the sessi
 - **Account rule (ADR-0006):** only the Spendee test account may be used. The owner's real
   account is unlocked only by all of: Google sign-in support (TREK-65), terms review (TREK-67),
   a Spendee backup export and the owner's explicit go-ahead, recorded in the repository docs.
-  Until then the CLI can only sign in with email and password, which the real account does not
-  use. If `whoami` shows an account you have reason to think is the real one, stop and ask.
+  The CLI stores one login: the email test account (`signInProvider: password`) or, since
+  TREK-65, a Google account (`signInProvider: google.com`). The real account uses Google too.
+  When `whoami` shows `google.com`, tell the owner the email and ask them to confirm it is the
+  Google test account before any write. If `whoami` shows an account you have reason to think
+  is the real one, stop and ask.
 - Use only wallets with `writable: true`.
 - Category **names are not unique**: `Gifts`, `Other` and `Reconciliation` exist both as
   `expense` and `income`. Always pick the category by name **and** type, and put its **id** in
@@ -178,7 +182,7 @@ the missing ones.
 | `write_unknown` | Outcome unknown. **Never re-create.** Follow step 4: `list --batch`, report `status`, offer `undo-batch`. |
 | `write_failed` | Spendee refused; nothing written, batch `failed`. Report. |
 | `network_error` | Nothing written or deleted; safe to run the same command again after a moment. |
-| `not_logged_in`, `login_expired`, `login_needs_terminal`, `token_store_corrupt` | Stop; ask the owner to run `tool\ledger.cmd login` in a terminal. |
+| `not_logged_in`, `login_expired`, `login_needs_terminal`, `token_store_corrupt` | Stop; ask the owner to run `tool\ledger.cmd login` (email account) or `tool\ledger.cmd login --google` (Google account) in a terminal. |
 | `token_store_write_failed`, `journal_write_failed`, `journal_corrupt` | Local file problem on the PC. Report it and stop; do not write anything until the owner fixes it. A corrupt journal also means undo for that batch is not available. |
 | `unknown_category`, `ambiguous_category`, `unknown_wallet`, `ambiguous_wallet` | Use ids from the live lists; ask if still unclear. |
 | `invalid_amount`, `invalid_date`, `invalid_time`, `missing_field`, `unknown_field`, `invalid_input` | Fix the input file; `error.details` lists every bad item by index. |
