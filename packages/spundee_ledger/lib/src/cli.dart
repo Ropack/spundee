@@ -74,6 +74,7 @@ class LedgerCli {
     required this.out,
     required this.openRecords,
     required this.recordsLocation,
+    required this.attachments,
     DateTime Function()? clock,
     Random? random,
   }) : _clock = clock ?? DateTime.now,
@@ -91,6 +92,9 @@ class LedgerCli {
 
   /// Where the record store lives, for output and messages.
   final String recordsLocation;
+
+  /// The attachment folder of the record store (receipt photos).
+  final AttachmentFiles attachments;
 
   final DateTime Function() _clock;
   final Random _random;
@@ -117,7 +121,12 @@ class LedgerCli {
         'delete' => _delete(args),
         'undo-batch' => _undoBatch(args),
         'batches' => _batches(args),
-        'record' => _RecordCommands(openRecords(), recordsLocation).run(args),
+        'record' => _RecordCommands(
+          openRecords(),
+          recordsLocation,
+          attachments,
+          () => _clock().toUtc(),
+        ).run(args),
         _ => throw _UsageException('Unknown command "$command".'),
       };
       _emit({'ok': true, ...await result});
@@ -900,5 +909,10 @@ ledger <command> [options] [--pretty]
                 [--joint yes|no|auto] [--payee P | --no-payee] [--dry-run]
   record delete --id R | --transaction T [--dry-run]
                                     soft-delete a record (not in Spendee)
+  record attach --id R | --transaction T --file F [--file F2 ...]
+                [--dry-run]         copy receipt photos (JPEG, PNG, HEIC,
+                                    WebP, PDF, max 20 MB) and link them
+  record detach --id R | --transaction T --attachment A [--dry-run]
+                                    unlink an attachment (id or sha256)
 Dates are YYYY-MM-DD in Europe/Prague. W is a wallet id or name.
 S is a payment source id or nickname.''';
