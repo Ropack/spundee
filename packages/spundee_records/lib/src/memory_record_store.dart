@@ -49,6 +49,12 @@ class MemoryRecordStore implements RecordStore {
         'Funding source $funding does not exist.',
       );
     }
+    if (fundingChainReaches(funding, s.id, (id) => _sources[id])) {
+      _fail(
+        RecordStoreErrors.invalidRecord,
+        'A payment source cannot be funded by a source it funds.',
+      );
+    }
   }
 
   void _checkSourceRef(String? id) {
@@ -183,7 +189,9 @@ class MemoryRecordStore implements RecordStore {
       jointOverride: () => entry.jointOverride,
     );
     validateEntry(merged);
-    _checkSourceRef(merged.paymentSourceId);
+    if (merged.paymentSourceId != stored.paymentSourceId) {
+      _checkSourceRef(merged.paymentSourceId);
+    }
     _checkTransaction(merged, _entries.values);
     _entries[merged.id] = merged;
     return merged;
@@ -205,19 +213,23 @@ class MemoryRecordStore implements RecordStore {
 
   @override
   Future<int> setBatchStatus(
-    String batchId,
-    EntryStatus status, {
+    String batchId, {
+    required Set<EntryStatus> from,
+    required EntryStatus to,
     bool softDelete = false,
   }) async {
     _open();
     final now = _now();
     final targets = _entries.values
-        .where((e) => e.batchId == batchId && !e.isDeleted)
+        .where(
+          (e) =>
+              e.batchId == batchId && !e.isDeleted && from.contains(e.status),
+        )
         .toList();
     for (final e in targets) {
       _entries[e.id] = e.copyWith(
         updatedAt: now,
-        status: status,
+        status: to,
         deletedAt: softDelete ? () => now : null,
       );
     }

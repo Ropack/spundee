@@ -56,31 +56,52 @@ class SqliteRecordStore implements RecordStore {
   }
 
   /// Brings [db] up to [schemaVersion], one transaction per step.
+  ///
+  /// The version is read inside each write transaction, so two processes
+  /// opening a new database at the same time do not run a step twice.
   static void migrate(Database db) {
-    final current = db.select('PRAGMA user_version').first.columnAt(0) as int;
-    if (current > schemaVersion) {
-      throw RecordStoreException(
-        RecordStoreErrors.schemaTooNew,
-        'The record store has schema version $current; this program knows '
-        'only up to $schemaVersion. Update the program.',
-      );
-    }
-    for (var version = current; version < schemaVersion; version++) {
-      db.execute('BEGIN IMMEDIATE');
+    while (true) {
       try {
+        db.execute('BEGIN IMMEDIATE');
+      } on SqliteException catch (e) {
+        throw _mapSqlite(e, 'Could not start the schema migration');
+      }
+      final int version;
+      try {
+        version = db.select('PRAGMA user_version').first.columnAt(0) as int;
+        if (version > schemaVersion) {
+          throw RecordStoreException(
+            RecordStoreErrors.schemaTooNew,
+            'The record store has schema version $version; this program '
+            'knows only up to $schemaVersion. Update the program.',
+          );
+        }
+        if (version == schemaVersion) {
+          db.execute('COMMIT');
+          return;
+        }
         for (final statement in schemaMigrations[version]) {
           db.execute(statement);
         }
         db.execute('PRAGMA user_version = ${version + 1}');
         db.execute('COMMIT');
+      } on RecordStoreException {
+        _rollback(db);
+        rethrow;
       } on Object catch (e) {
-        db.execute('ROLLBACK');
+        _rollback(db);
         throw RecordStoreException(
           RecordStoreErrors.openFailed,
-          'Migration to schema version ${version + 1} failed: $e',
+          'Schema migration failed: $e',
         );
       }
     }
+  }
+
+  /// Rolls back only when a transaction is open, so a failed `BEGIN` keeps
+  /// its own error.
+  static void _rollback(Database db) {
+    if (!db.autocommit) db.execute('ROLLBACK');
   }
 
   final Database _db;
@@ -107,16 +128,32 @@ class SqliteRecordStore implements RecordStore {
   Never _fail(String code, String message) =>
       throw RecordStoreException(code, message);
 
+  /// Runs a read, mapping SQLite errors to [RecordStoreException].
+  T _read<T>(T Function() body) {
+    _open();
+    try {
+      return body();
+    } on SqliteException catch (e) {
+      throw _mapSqlite(e, 'Could not read the record store');
+    }
+  }
+
+  /// Runs [body] in a write transaction, mapping SQLite errors to
+  /// [RecordStoreException].
   T _transaction<T>(T Function() body) {
     _open();
-    _db.execute('BEGIN IMMEDIATE');
     try {
-      final result = body();
-      _db.execute('COMMIT');
-      return result;
-    } on Object {
-      _db.execute('ROLLBACK');
-      rethrow;
+      _db.execute('BEGIN IMMEDIATE');
+      try {
+        final result = body();
+        _db.execute('COMMIT');
+        return result;
+      } on Object {
+        _rollback(_db);
+        rethrow;
+      }
+    } on SqliteException catch (e) {
+      throw _mapSqlite(e, 'Could not write the record store');
     }
   }
 
@@ -202,6 +239,14 @@ class SqliteRecordStore implements RecordStore {
       validatePaymentSource(merged);
       _checkNickname(merged);
       _checkSourceRef(merged.fundingSourceId, 'Funding source');
+      final funding = merged.fundingSourceId;
+      if (funding != null &&
+          fundingChainReaches(funding, merged.id, _sourceById)) {
+        _fail(
+          RecordStoreErrors.invalidRecord,
+          'A payment source cannot be funded by a source it funds.',
+        );
+      }
       _db.execute(
         'UPDATE payment_sources SET updatedAt = ?, deletedAt = ?, '
         'nickname = ?, kind = ?, fundingSourceId = ?, joint = ?, '
@@ -218,36 +263,35 @@ class SqliteRecordStore implements RecordStore {
   }
 
   @override
-  Future<PaymentSource?> paymentSource(String id) async {
-    _open();
-    return _sourceById(id);
-  }
+  Future<PaymentSource?> paymentSource(String id) async =>
+      _read(() => _sourceById(id));
 
   @override
-  Future<PaymentSource?> paymentSourceByNickname(String nickname) async {
-    _open();
-    final rows = _db.select(
-      'SELECT * FROM payment_sources WHERE nickname = ? '
-      'AND deletedAt IS NULL AND retiredAt IS NULL',
-      [nickname],
-    );
-    return rows.isEmpty ? null : _sourceFromRow(rows.first);
-  }
+  Future<PaymentSource?> paymentSourceByNickname(String nickname) async =>
+      _read(() {
+        final rows = _db.select(
+          'SELECT * FROM payment_sources WHERE nickname = ? '
+          'AND deletedAt IS NULL AND retiredAt IS NULL',
+          [nickname],
+        );
+        return rows.isEmpty ? null : _sourceFromRow(rows.first);
+      });
 
   @override
   Future<List<PaymentSource>> paymentSources({
     bool includeRetired = false,
     bool includeDeleted = false,
   }) async {
-    _open();
     final where = [
       if (!includeDeleted) 'deletedAt IS NULL',
       if (!includeRetired) 'retiredAt IS NULL',
     ];
-    final rows = _db.select(
-      'SELECT * FROM payment_sources '
-      '${where.isEmpty ? '' : 'WHERE ${where.join(' AND ')} '}'
-      'ORDER BY nickname, id',
+    final rows = _read(
+      () => _db.select(
+        'SELECT * FROM payment_sources '
+        '${where.isEmpty ? '' : 'WHERE ${where.join(' AND ')} '}'
+        'ORDER BY nickname, id',
+      ),
     );
     return rows.map(_sourceFromRow).toList();
   }
@@ -335,7 +379,9 @@ class SqliteRecordStore implements RecordStore {
         jointOverride: () => entry.jointOverride,
       );
       validateEntry(merged);
-      _checkSourceRef(merged.paymentSourceId, 'Payment source');
+      if (merged.paymentSourceId != stored.paymentSourceId) {
+        _checkSourceRef(merged.paymentSourceId, 'Payment source');
+      }
       _checkTransaction(merged);
       _db.execute(
         'UPDATE entries SET updatedAt = ?, deletedAt = ?, status = ?, '
@@ -365,16 +411,12 @@ class SqliteRecordStore implements RecordStore {
   }
 
   @override
-  Future<EntryRecord?> entry(String id) async {
-    _open();
-    return _entryById(id);
-  }
+  Future<EntryRecord?> entry(String id) async => _read(() => _entryById(id));
 
   @override
   Future<List<EntryRecord>> entries([
     EntryQuery query = const EntryQuery(),
   ]) async {
-    _open();
     final where = <String>[];
     final params = <Object?>[];
     void add(String clause, Object? value) {
@@ -391,28 +433,39 @@ class SqliteRecordStore implements RecordStore {
     add('paymentSourceId = ?', query.paymentSourceId);
     add('date >= ?', query.dateFrom);
     add('date <= ?', query.dateTo);
-    final rows = _db.select(
-      'SELECT * FROM entries '
-      '${where.isEmpty ? '' : 'WHERE ${where.join(' AND ')} '}'
-      "ORDER BY date, COALESCE(time, ''), createdAt, id",
-      params,
+    final rows = _read(
+      () => _db.select(
+        'SELECT * FROM entries '
+        '${where.isEmpty ? '' : 'WHERE ${where.join(' AND ')} '}'
+        "ORDER BY date, COALESCE(time, ''), createdAt, id",
+        params,
+      ),
     );
     return rows.map(_entryFromRow).toList();
   }
 
   @override
   Future<int> setBatchStatus(
-    String batchId,
-    EntryStatus status, {
+    String batchId, {
+    required Set<EntryStatus> from,
+    required EntryStatus to,
     bool softDelete = false,
   }) async {
+    if (from.isEmpty) return 0;
     return _transaction(() {
       final now = _ts(_now());
+      final marks = List.filled(from.length, '?').join(', ');
       _db.execute(
         'UPDATE entries SET status = ?, updatedAt = ?'
         '${softDelete ? ', deletedAt = ?' : ''} '
-        'WHERE batchId = ? AND deletedAt IS NULL',
-        [status.name, now, if (softDelete) now, batchId],
+        'WHERE batchId = ? AND deletedAt IS NULL AND status IN ($marks)',
+        [
+          to.name,
+          now,
+          if (softDelete) now,
+          batchId,
+          for (final s in from) s.name,
+        ],
       );
       return _db.updatedRows;
     });
@@ -432,13 +485,12 @@ class SqliteRecordStore implements RecordStore {
   }
 
   @override
-  Future<bool> isJoint(String entryId) async {
-    _open();
+  Future<bool> isJoint(String entryId) async => _read(() {
     final e = _entryById(entryId);
     if (e == null) _fail(RecordStoreErrors.notFound, 'No entry $entryId.');
     final sourceId = e.paymentSourceId;
     return isJointEntry(e, sourceId == null ? null : _sourceById(sourceId));
-  }
+  });
 
   // Attachments.
 
@@ -477,17 +529,17 @@ class SqliteRecordStore implements RecordStore {
 
   @override
   Future<Attachment?> attachment(String id) async {
-    _open();
-    final rows = _db.select('SELECT * FROM attachments WHERE id = ?', [id]);
+    final rows = _read(
+      () => _db.select('SELECT * FROM attachments WHERE id = ?', [id]),
+    );
     return rows.isEmpty ? null : _attachmentFromRow(rows.first);
   }
 
   @override
   Future<Attachment?> attachmentBySha256(String sha256) async {
-    _open();
-    final rows = _db.select('SELECT * FROM attachments WHERE sha256 = ?', [
-      sha256,
-    ]);
+    final rows = _read(
+      () => _db.select('SELECT * FROM attachments WHERE sha256 = ?', [sha256]),
+    );
     return rows.isEmpty ? null : _attachmentFromRow(rows.first);
   }
 
@@ -552,13 +604,14 @@ class SqliteRecordStore implements RecordStore {
 
   @override
   Future<List<Attachment>> attachmentsOf(String entryId) async {
-    _open();
-    final rows = _db.select(
-      'SELECT a.* FROM entry_attachments l '
-      'JOIN attachments a ON a.id = l.attachmentId '
-      'WHERE l.entryId = ? AND l.deletedAt IS NULL AND a.deletedAt IS NULL '
-      'ORDER BY l.createdAt, l.id',
-      [entryId],
+    final rows = _read(
+      () => _db.select(
+        'SELECT a.* FROM entry_attachments l '
+        'JOIN attachments a ON a.id = l.attachmentId '
+        'WHERE l.entryId = ? AND l.deletedAt IS NULL AND a.deletedAt IS NULL '
+        'ORDER BY l.createdAt, l.id',
+        [entryId],
+      ),
     );
     return rows.map(_attachmentFromRow).toList();
   }
@@ -569,6 +622,16 @@ class SqliteRecordStore implements RecordStore {
     _closed = true;
     _db.close();
   }
+}
+
+/// Maps a SQLite error to a stable [RecordStoreException] code.
+RecordStoreException _mapSqlite(SqliteException e, String what) {
+  final code = switch (e.resultCode) {
+    5 || 6 => RecordStoreErrors.storeBusy, // SQLITE_BUSY, SQLITE_LOCKED
+    19 => RecordStoreErrors.constraintFailed, // SQLITE_CONSTRAINT
+    _ => RecordStoreErrors.storageFailed,
+  };
+  return RecordStoreException(code, '$what: ${e.message}');
 }
 
 /// UTC timestamp as fixed-width ISO-8601 text with microseconds, so text

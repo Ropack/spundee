@@ -52,12 +52,23 @@ The schema version is `PRAGMA user_version`. `SqliteRecordStore.open` runs the m
   `updatedAt` from the store clock. Only the editable entry fields change on update: status,
   time, payee, note, name snapshots, payment source, joint override and `deletedAt`.
 - `addEntries` stores a whole batch or nothing.
-- `setBatchStatus(batch, undone, softDelete: true)` is the undo path.
+- `setBatchStatus(batch, from: {...}, to: ...)` changes only live entries whose status is in
+  `from`, because a retry may reuse a failed batch id (ADR-0009) and the old `failed` entries
+  stay live. The ledger uses `{pending} -> committed`, `{pending} -> failed` and
+  `{committed} -> undone` with `softDelete: true` (undo).
+- A payment source cannot fund itself or be part of a funding cycle.
+- `updateEntry` checks the payment source only when it changes, so an entry whose source was
+  deleted later can still be edited.
 - An entry is joint when `jointOverride` is `true`, or when it is empty and its payment source is
   joint.
 - Errors are `RecordStoreException` with a stable `code` (`RecordStoreErrors`): `invalid_record`,
   `not_found`, `duplicate_id`, `nickname_taken`, `duplicate_transaction`,
-  `duplicate_attachment`, `schema_too_new`, `store_open_failed`.
+  `duplicate_attachment`, `schema_too_new`, `store_open_failed`. SQLite errors are mapped too:
+  `store_busy` (another process holds the lock past the 5 s busy timeout), `constraint_failed`
+  (a database constraint caught a race the store's own checks could not see) and
+  `storage_failed` (anything else).
+- Migrations read the schema version inside the write transaction, so two processes opening a
+  new database at the same time do not run a step twice.
 
 ## Native SQLite in a compiled program
 

@@ -82,6 +82,27 @@ void runStoreContract(StoreFactory open) {
       expect(await store.paymentSource(source.id), updated);
     });
 
+    test('rejects funding cycles', () async {
+      final a = fakeSource(1, kind: PaymentSourceKind.bankAccount);
+      final b = fakeSource(2, fundingSourceId: a.id);
+      final c = fakeSource(3, fundingSourceId: b.id);
+      await store.addPaymentSource(a);
+      await store.addPaymentSource(b);
+      await store.addPaymentSource(c);
+
+      expect(
+        () =>
+            store.updatePaymentSource(a.copyWith(fundingSourceId: () => c.id)),
+        throwsStoreError(RecordStoreErrors.invalidRecord),
+      );
+      expect(
+        () =>
+            store.updatePaymentSource(a.copyWith(fundingSourceId: () => b.id)),
+        throwsStoreError(RecordStoreErrors.invalidRecord),
+      );
+      expect((await store.paymentSource(a.id))!.fundingSourceId, isNull);
+    });
+
     test('update of a missing source fails', () async {
       expect(
         () => store.updatePaymentSource(fakeSource(1)),
@@ -243,21 +264,39 @@ void runStoreContract(StoreFactory open) {
       ]);
 
       expect(
-        await store.setBatchStatus('batch-test-1', EntryStatus.committed),
+        await store.setBatchStatus(
+          'batch-test-1',
+          from: {EntryStatus.pending},
+          to: EntryStatus.committed,
+        ),
         2,
       );
       final committed = await store.entries(
         const EntryQuery(status: EntryStatus.committed),
       );
       expect(committed.map((e) => e.batchId).toSet(), {'batch-test-1'});
+      expect(
+        await store.setBatchStatus(
+          'batch-test-1',
+          from: const {},
+          to: EntryStatus.failed,
+        ),
+        0,
+      );
     });
 
     test('undo marks the batch undone and soft-deletes it', () async {
       await store.addEntries([fakeEntry(1), fakeEntry(2)]);
+      await store.setBatchStatus(
+        'batch-test-1',
+        from: {EntryStatus.pending},
+        to: EntryStatus.committed,
+      );
       expect(
         await store.setBatchStatus(
           'batch-test-1',
-          EntryStatus.undone,
+          from: {EntryStatus.committed},
+          to: EntryStatus.undone,
           softDelete: true,
         ),
         2,
@@ -269,8 +308,99 @@ void runStoreContract(StoreFactory open) {
       expect(all.every((e) => e.status == EntryStatus.undone), isTrue);
       expect(all.every((e) => e.deletedAt != null), isTrue);
       expect(
-        await store.setBatchStatus('batch-test-1', EntryStatus.committed),
+        await store.setBatchStatus(
+          'batch-test-1',
+          from: EntryStatus.values.toSet(),
+          to: EntryStatus.committed,
+        ),
         0,
+      );
+    });
+
+    test(
+      'a retry reusing a failed batch id leaves the failed entries',
+      () async {
+        // First attempt fails; its entries stay live with status failed.
+        await store.addEntries([
+          fakeEntry(1, transactionId: 'tx-test-first-1'),
+          fakeEntry(2, transactionId: 'tx-test-first-2'),
+        ]);
+        await store.setBatchStatus(
+          'batch-test-1',
+          from: {EntryStatus.pending},
+          to: EntryStatus.failed,
+        );
+
+        // The retry uses the same batch id with new transaction ids.
+        await store.addEntries([
+          fakeEntry(3, transactionId: 'tx-test-retry-1'),
+          fakeEntry(4, transactionId: 'tx-test-retry-2'),
+        ]);
+        expect(
+          await store.setBatchStatus(
+            'batch-test-1',
+            from: {EntryStatus.pending},
+            to: EntryStatus.committed,
+          ),
+          2,
+        );
+        Future<Map<String, EntryStatus>> statuses() async => {
+          for (final e in await store.entries(
+            const EntryQuery(batchId: 'batch-test-1', includeDeleted: true),
+          ))
+            e.spendeeTransactionId: e.status,
+        };
+        expect(await statuses(), {
+          'tx-test-first-1': EntryStatus.failed,
+          'tx-test-first-2': EntryStatus.failed,
+          'tx-test-retry-1': EntryStatus.committed,
+          'tx-test-retry-2': EntryStatus.committed,
+        });
+
+        // Undo of the retry touches only the committed entries.
+        expect(
+          await store.setBatchStatus(
+            'batch-test-1',
+            from: {EntryStatus.committed},
+            to: EntryStatus.undone,
+            softDelete: true,
+          ),
+          2,
+        );
+        expect(await statuses(), {
+          'tx-test-first-1': EntryStatus.failed,
+          'tx-test-first-2': EntryStatus.failed,
+          'tx-test-retry-1': EntryStatus.undone,
+          'tx-test-retry-2': EntryStatus.undone,
+        });
+        final live = await store.entries(
+          const EntryQuery(batchId: 'batch-test-1'),
+        );
+        expect(live.map((e) => e.status).toSet(), {EntryStatus.failed});
+      },
+    );
+
+    test('an entry whose source was deleted can still be updated', () async {
+      final source = fakeSource(1);
+      await store.addPaymentSource(source);
+      final entry = fakeEntry(1, paymentSourceId: source.id);
+      await store.addEntries([entry]);
+      await store.updatePaymentSource(source.copyWith(deletedAt: () => t0));
+
+      final updated = await store.updateEntry(
+        entry.copyWith(payee: () => 'Example Bakery'),
+      );
+      expect(updated.payee, 'Example Bakery');
+      expect(updated.paymentSourceId, source.id);
+
+      final other = await store
+          .addEntries([fakeEntry(2)])
+          .then((_) => store.entry(fakeId(1002)));
+      expect(
+        () => store.updateEntry(
+          other!.copyWith(paymentSourceId: () => source.id),
+        ),
+        throwsStoreError(RecordStoreErrors.notFound),
       );
     });
 

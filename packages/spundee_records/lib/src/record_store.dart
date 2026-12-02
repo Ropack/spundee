@@ -38,6 +38,16 @@ abstract final class RecordStoreErrors {
 
   /// The database file cannot be opened or migrated.
   static const openFailed = 'store_open_failed';
+
+  /// Another process holds the database lock longer than the busy timeout.
+  static const storeBusy = 'store_busy';
+
+  /// A database constraint rejected the write (for example a race with
+  /// another process that the store's own checks could not see).
+  static const constraintFailed = 'constraint_failed';
+
+  /// Any other storage error.
+  static const storageFailed = 'storage_failed';
 }
 
 /// Filter for [RecordStore.entries]. Empty fields do not filter.
@@ -122,11 +132,18 @@ abstract interface class RecordStore {
 
   Future<List<EntryRecord>> entries([EntryQuery query = const EntryQuery()]);
 
-  /// Sets [status] on every live entry of [batchId]; with [softDelete] also
-  /// marks them deleted (used by undo). Returns the number of changed rows.
+  /// Sets status [to] on the live entries of [batchId] whose status is in
+  /// [from]; with [softDelete] also marks them deleted (used by undo).
+  /// Returns the number of changed rows.
+  ///
+  /// [from] is required because a failed batch id can be reused by a retry
+  /// (ADR-0009): the old `failed` entries stay live and must not change with
+  /// the retry. The ledger uses `{pending} -> committed`,
+  /// `{pending} -> failed` and `{committed} -> undone`.
   Future<int> setBatchStatus(
-    String batchId,
-    EntryStatus status, {
+    String batchId, {
+    required Set<EntryStatus> from,
+    required EntryStatus to,
     bool softDelete = false,
   });
 
@@ -255,6 +272,22 @@ void validateAttachment(Attachment a) {
 void validateLinkIds(String entryId, String attachmentId) {
   _checkId(entryId, 'entryId');
   _checkId(attachmentId, 'attachmentId');
+}
+
+/// Whether following `fundingSourceId` links from [start] reaches [target]
+/// (which would make a funding cycle). [lookup] returns a stored source.
+bool fundingChainReaches(
+  String start,
+  String target,
+  PaymentSource? Function(String id) lookup,
+) {
+  final seen = <String>{};
+  String? current = start;
+  while (current != null && seen.add(current)) {
+    if (current == target) return true;
+    current = lookup(current)?.fundingSourceId;
+  }
+  return false;
 }
 
 /// Orders entries by date, time (no time first), then creation.

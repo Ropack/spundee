@@ -120,6 +120,87 @@ void main() {
       await store.close();
     });
 
+    test(
+      'a locked database reports store_busy, not a rollback error',
+      () async {
+        final path = dbPath();
+        final store = SqliteRecordStore.open(path);
+        store.database.execute('PRAGMA busy_timeout = 0');
+        final holder = sqlite3.open(path)..execute('BEGIN IMMEDIATE');
+        try {
+          await expectLater(
+            store.addEntries([fakeEntry(1)]),
+            throwsStoreError(RecordStoreErrors.storeBusy),
+          );
+          await expectLater(
+            store.entries(),
+            completion(isEmpty),
+            reason: 'reads still work while another process writes',
+          );
+        } finally {
+          holder.execute('ROLLBACK');
+          holder.close();
+        }
+        // Lock released: the write goes through.
+        await store.addEntries([fakeEntry(1)]);
+        expect(await store.entries(), hasLength(1));
+        await store.close();
+      },
+    );
+
+    test('migrate on a locked new database reports store_busy', () {
+      final path = dbPath();
+      final holder = sqlite3.open(path)..execute('BEGIN IMMEDIATE');
+      final db = sqlite3.open(path)..execute('PRAGMA busy_timeout = 0');
+      try {
+        expect(
+          () => SqliteRecordStore.migrate(db),
+          throwsStoreError(RecordStoreErrors.storeBusy),
+        );
+      } finally {
+        holder.execute('ROLLBACK');
+        holder.close();
+      }
+      SqliteRecordStore.migrate(db);
+      expect(db.select('PRAGMA user_version').first.columnAt(0), schemaVersion);
+      db.close();
+    });
+
+    test('migrate skips steps another process already applied', () {
+      final path = dbPath();
+      final first = sqlite3.open(path);
+      final second = sqlite3.open(path);
+      SqliteRecordStore.migrate(first);
+      // The second connection opened before the first migrated; it must
+      // see the new version and not run CREATE TABLE again.
+      SqliteRecordStore.migrate(second);
+      expect(
+        second.select('PRAGMA user_version').first.columnAt(0),
+        schemaVersion,
+      );
+      first.close();
+      second.close();
+    });
+
+    test('a constraint violation reports constraint_failed', () async {
+      // Simulates a race: another writer adds the same Spendee transaction
+      // between the store's own check and its insert. A trigger makes the
+      // insert hit the unique index after the check passed.
+      final store = SqliteRecordStore.openInMemory();
+      await store.addEntries([fakeEntry(1)]);
+      store.database.execute('''
+CREATE TEMP TRIGGER race BEFORE INSERT ON entries
+BEGIN
+  SELECT RAISE(ABORT, 'simulated constraint') WHERE 1;
+END''');
+      expect(
+        () => store.addEntries([fakeEntry(2)]),
+        throwsStoreError(RecordStoreErrors.constraintFailed),
+      );
+      expect(await store.entries(), hasLength(1));
+      await store.close();
+    });
+
     test('open failure reports store_open_failed', () {
       final blocker = File('${temp.path}${Platform.pathSeparator}file')
         ..writeAsStringSync('not a folder');
