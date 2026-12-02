@@ -1,0 +1,359 @@
+part of 'cli.dart';
+
+/// The `record` command group: read and edit the local entry record store
+/// (ADR-0011). These commands never talk to Spendee and need no login.
+class _RecordCommands {
+  _RecordCommands(this.store, this.location);
+
+  final RecordStore store;
+  final String location;
+
+  Future<Map<String, Object?>> run(List<String> args) {
+    if (args.isEmpty) {
+      throw _UsageException(
+        'record needs a subcommand: list, show, update or delete.',
+      );
+    }
+    final sub = args.removeAt(0);
+    return switch (sub) {
+      'list' => _list(args),
+      'show' => _show(args),
+      'update' => _update(args),
+      'delete' => _delete(args),
+      _ => throw _UsageException('Unknown record subcommand "$sub".'),
+    };
+  }
+
+  // ---------------------------------------------------------------- commands
+
+  Future<Map<String, Object?>> _list(List<String> args) async {
+    final r =
+        (ArgParser()
+              ..addOption('from')
+              ..addOption('to')
+              ..addOption('batch')
+              ..addOption('source')
+              ..addOption('status', allowed: _statusNames)
+              ..addFlag('joint', negatable: false)
+              ..addFlag('deleted', negatable: false))
+            .parse(args);
+    LedgerCli._noRest(r);
+    final fromText = r.option('from');
+    final toText = r.option('to');
+    final batchText = r.option('batch');
+    if ((fromText == null) != (toText == null)) {
+      throw _UsageException('Use --from and --to together.');
+    }
+    if (fromText == null && batchText == null) {
+      throw _UsageException(
+        'record list needs --from and --to (YYYY-MM-DD), or --batch.',
+      );
+    }
+    final from = fromText == null
+        ? null
+        : LocalDate.parse(fromText, field: '--from');
+    final to = toText == null ? null : LocalDate.parse(toText, field: '--to');
+    if (from != null && to != null && from.isAfter(to)) {
+      throw LedgerException('invalid_range', '--from is after --to.');
+    }
+    final batch = batchText == null ? null : validateBatchId(batchText);
+    final sources = await _Sources.load(store);
+    final sourceRef = r.option('source');
+    // A filter may name a retired source: old records keep their link.
+    final source = sourceRef == null ? null : sources.resolve(sourceRef);
+    final status = r.option('status');
+    final entries = await store.entries(
+      EntryQuery(
+        batchId: batch,
+        status: status == null ? null : EntryStatus.parse(status),
+        paymentSourceId: source?.id,
+        dateFrom: from?.toString(),
+        dateTo: to?.toString(),
+        includeDeleted: r.flag('deleted'),
+      ),
+    );
+    final jointOnly = r.flag('joint');
+    final shown = [
+      for (final e in entries)
+        if (!jointOnly || isJointEntry(e, sources.byId[e.paymentSourceId])) e,
+    ];
+    return {
+      'store': location,
+      if (from != null) 'from': '$from',
+      if (to != null) 'to': '$to',
+      'batch': ?batch,
+      if (source != null) 'source': source.id,
+      'status': ?status,
+      if (jointOnly) 'joint': true,
+      'count': shown.length,
+      'records': [for (final e in shown) _render(e, sources)],
+    };
+  }
+
+  Future<Map<String, Object?>> _show(List<String> args) async {
+    final r = _selectorParser().parse(args);
+    LedgerCli._noRest(r);
+    final entry = await _select(r, allowDeleted: true);
+    final sources = await _Sources.load(store);
+    final attachments = await store.attachmentsOf(entry.id);
+    return {
+      'store': location,
+      'record': {
+        ..._render(entry, sources),
+        'attachments': [
+          for (final a in attachments)
+            {
+              'id': a.id,
+              'sha256': a.sha256,
+              'mediaType': a.mediaType,
+              'sizeBytes': a.sizeBytes,
+              'originalName': ?a.originalName,
+            },
+        ],
+      },
+    };
+  }
+
+  Future<Map<String, Object?>> _update(List<String> args) async {
+    final r =
+        (_selectorParser()
+              ..addOption('source')
+              ..addFlag('no-source', negatable: false)
+              ..addOption('joint', allowed: const ['yes', 'no', 'auto'])
+              ..addOption('payee')
+              ..addFlag('no-payee', negatable: false)
+              ..addFlag('dry-run', negatable: false))
+            .parse(args);
+    LedgerCli._noRest(r);
+    final sourceRef = r.option('source');
+    final clearSource = r.flag('no-source');
+    final joint = r.option('joint');
+    final payeeText = r.option('payee');
+    final clearPayee = r.flag('no-payee');
+    if (sourceRef != null && clearSource) {
+      throw _UsageException('Use either --source or --no-source.');
+    }
+    if (payeeText != null && clearPayee) {
+      throw _UsageException('Use either --payee or --no-payee.');
+    }
+    if (sourceRef == null &&
+        !clearSource &&
+        joint == null &&
+        payeeText == null &&
+        !clearPayee) {
+      throw _UsageException(
+        'record update needs at least one of --source, --no-source, '
+        '--joint, --payee, --no-payee.',
+      );
+    }
+    final payee = payeeText?.trim();
+    if (payee != null && payee.isEmpty) {
+      throw LedgerException(
+        'invalid_input',
+        '--payee must not be empty; use --no-payee to clear it.',
+      );
+    }
+    final entry = await _select(r, allowDeleted: false);
+    final sources = await _Sources.load(store);
+    PaymentSource? source;
+    if (sourceRef != null) {
+      source = sources.resolve(sourceRef);
+      if (!source.isActive) {
+        throw LedgerException(
+          'payment_source_inactive',
+          'Payment source "${source.nickname}" is retired or deleted.',
+        );
+      }
+    }
+    var updated = entry.copyWith(
+      paymentSourceId: sourceRef != null
+          ? () => source!.id
+          : clearSource
+          ? () => null
+          : null,
+      jointOverride: switch (joint) {
+        'yes' => () => true,
+        'no' => () => false,
+        'auto' => () => null,
+        _ => null,
+      },
+      payee: payee != null
+          ? () => payee
+          : clearPayee
+          ? () => null
+          : null,
+    );
+    final dryRun = r.flag('dry-run');
+    if (!dryRun) updated = await store.updateEntry(updated);
+    return {
+      'dryRun': dryRun,
+      'store': location,
+      'before': _render(entry, sources),
+      'record': _render(updated, sources),
+    };
+  }
+
+  Future<Map<String, Object?>> _delete(List<String> args) async {
+    final r = (_selectorParser()..addFlag('dry-run', negatable: false)).parse(
+      args,
+    );
+    LedgerCli._noRest(r);
+    final entry = await _select(r, allowDeleted: false);
+    final sources = await _Sources.load(store);
+    final dryRun = r.flag('dry-run');
+    var shown = entry;
+    if (!dryRun) {
+      await store.deleteEntry(entry.id);
+      shown = await store.entry(entry.id) ?? entry;
+    }
+    return {
+      'dryRun': dryRun,
+      'store': location,
+      'deleted': _render(shown, sources),
+    };
+  }
+
+  // ----------------------------------------------------------------- helpers
+
+  static final _statusNames = [for (final s in EntryStatus.values) s.name];
+
+  static ArgParser _selectorParser() => ArgParser()
+    ..addOption('id')
+    ..addOption('transaction');
+
+  /// The record named by `--id` (record id) or `--transaction` (Spendee
+  /// transaction id). Deleted records are found only with [allowDeleted];
+  /// otherwise they fail with `record_deleted`.
+  Future<EntryRecord> _select(
+    ArgResults r, {
+    required bool allowDeleted,
+  }) async {
+    final id = r.option('id');
+    final transaction = r.option('transaction');
+    if ((id == null) == (transaction == null)) {
+      throw _UsageException(
+        'Name the record with either --id <record id> or --transaction '
+        '<Spendee transaction id>.',
+      );
+    }
+    final EntryRecord entry;
+    if (id != null) {
+      final found = await store.entry(id);
+      if (found == null) {
+        throw LedgerException('unknown_record', 'No record with id "$id".');
+      }
+      entry = found;
+    } else {
+      final live = await store.entries(
+        EntryQuery(spendeeTransactionId: transaction),
+      );
+      if (live.isNotEmpty) {
+        // The store keeps at most one live record per transaction id.
+        entry = live.single;
+      } else {
+        final all = await store.entries(
+          EntryQuery(spendeeTransactionId: transaction, includeDeleted: true),
+        );
+        if (all.isEmpty) {
+          throw LedgerException(
+            'unknown_record',
+            'No record for Spendee transaction "$transaction".',
+          );
+        }
+        if (allowDeleted && all.length > 1) {
+          throw LedgerException(
+            'ambiguous_record',
+            'Several deleted records belong to transaction "$transaction"; '
+                'use --id.',
+            details: [for (final e in all) e.id],
+          );
+        }
+        entry = all.last;
+      }
+    }
+    if (entry.isDeleted && !allowDeleted) {
+      throw LedgerException(
+        'record_deleted',
+        'Record ${entry.id} is deleted; it cannot be changed.',
+      );
+    }
+    return entry;
+  }
+
+  /// One record in the CLI contract (see the package README).
+  static Map<String, Object?> _render(EntryRecord e, _Sources sources) {
+    final source = sources.byId[e.paymentSourceId];
+    return {
+      'id': e.id,
+      'status': e.status.name,
+      'account': e.spendeeUserId,
+      'batch': e.batchId,
+      'wallet': e.spendeeWalletId,
+      'walletName': ?e.walletName,
+      'transaction': e.spendeeTransactionId,
+      'type': e.type.name,
+      'category': e.spendeeCategoryId,
+      'categoryName': ?e.categoryName,
+      'amount': formatMinor(e.amount),
+      'currency': e.currency,
+      'date': e.date,
+      'time': ?e.time,
+      'payee': ?e.payee,
+      if (e.note != null && e.note!.isNotEmpty) 'note': e.note,
+      'paymentSource': e.paymentSourceId == null
+          ? null
+          : {
+              'id': e.paymentSourceId,
+              if (source != null) ...{
+                'nickname': source.nickname,
+                'kind': source.kind.code,
+                'joint': source.joint,
+                'active': source.isActive,
+              },
+            },
+      'jointOverride': e.jointOverride,
+      'joint': isJointEntry(e, source),
+      'createdAt': e.createdAt.toIso8601String(),
+      'updatedAt': e.updatedAt.toIso8601String(),
+      'deletedAt': ?e.deletedAt?.toIso8601String(),
+    };
+  }
+}
+
+/// All payment sources (retired and deleted included), for rendering and
+/// resolving `--source`.
+class _Sources {
+  _Sources(List<PaymentSource> all) : byId = {for (final s in all) s.id: s};
+
+  static Future<_Sources> load(RecordStore store) async => _Sources(
+    await store.paymentSources(includeRetired: true, includeDeleted: true),
+  );
+
+  final Map<String?, PaymentSource> byId;
+
+  /// A source by id, or by nickname (case-insensitive): active sources
+  /// first, then retired ones. Deleted sources are found only by id.
+  PaymentSource resolve(String ref) {
+    final byIdMatch = byId[ref];
+    if (byIdMatch != null) return byIdMatch;
+    final key = ref.trim().toLowerCase();
+    final named = [
+      for (final s in byId.values)
+        if (!s.isDeleted && s.nickname.toLowerCase() == key) s,
+    ];
+    final active = named.where((s) => s.isActive).toList();
+    final candidates = active.isNotEmpty ? active : named;
+    if (candidates.length == 1) return candidates.single;
+    if (candidates.length > 1) {
+      throw LedgerException(
+        'ambiguous_payment_source',
+        'More than one payment source is named "$ref"; use the id.',
+        details: [for (final s in candidates) s.id],
+      );
+    }
+    throw LedgerException(
+      'unknown_payment_source',
+      'No payment source with id or nickname "$ref".',
+    );
+  }
+}

@@ -18,11 +18,15 @@
       "PowerShell(..\\tool\\ledger.cmd list:*)",
       "PowerShell(..\\tool\\ledger.cmd batches:*)",
       "PowerShell(..\\tool\\ledger.cmd whoami:*)",
+      "PowerShell(..\\tool\\ledger.cmd record list:*)",
+      "PowerShell(..\\tool\\ledger.cmd record show:*)",
       "Bash(../tool/ledger.cmd wallets:*)",
       "Bash(../tool/ledger.cmd categories:*)",
       "Bash(../tool/ledger.cmd list:*)",
       "Bash(../tool/ledger.cmd batches:*)",
-      "Bash(../tool/ledger.cmd whoami:*)"
+      "Bash(../tool/ledger.cmd whoami:*)",
+      "Bash(../tool/ledger.cmd record list:*)",
+      "Bash(../tool/ledger.cmd record show:*)"
     ],
     "deny": [
       "PowerShell(..\\tool\\ledger.cmd login:*)",

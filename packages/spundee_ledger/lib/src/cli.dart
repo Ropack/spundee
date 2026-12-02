@@ -9,11 +9,14 @@ import 'dart:math';
 
 import 'package:args/args.dart';
 import 'package:http/http.dart' as http;
+import 'package:spundee_records/spundee_records.dart';
 
 import 'batch_journal.dart';
 import 'ledger.dart';
 import 'local_time.dart';
 import 'money.dart';
+
+part 'record_commands.dart';
 
 /// Login, logout and opening an adapter for one backend.
 abstract interface class LedgerBackend {
@@ -69,6 +72,8 @@ class LedgerCli {
     required this.journal,
     required this.io,
     required this.out,
+    required this.openRecords,
+    required this.recordsLocation,
     DateTime Function()? clock,
     Random? random,
   }) : _clock = clock ?? DateTime.now,
@@ -78,6 +83,15 @@ class LedgerCli {
   final BatchJournal journal;
   final CliIo io;
   final void Function(String line) out;
+
+  /// Opens the entry record store (ADR-0011). Called only by the `record`
+  /// commands, so the other commands never touch SQLite. The caller owns the
+  /// returned store and closes it.
+  final RecordStore Function() openRecords;
+
+  /// Where the record store lives, for output and messages.
+  final String recordsLocation;
+
   final DateTime Function() _clock;
   final Random _random;
 
@@ -103,6 +117,7 @@ class LedgerCli {
         'delete' => _delete(args),
         'undo-batch' => _undoBatch(args),
         'batches' => _batches(args),
+        'record' => _RecordCommands(openRecords(), recordsLocation).run(args),
         _ => throw _UsageException('Unknown command "$command".'),
       };
       _emit({'ok': true, ...await result});
@@ -121,6 +136,12 @@ class LedgerCli {
       return 2;
     } on LedgerException catch (e) {
       _emit({'ok': false, 'error': e.toJson()});
+      return 1;
+    } on RecordStoreException catch (e) {
+      _emit({
+        'ok': false,
+        'error': {'code': e.code, 'message': e.message},
+      });
       return 1;
     } on Object catch (e) {
       // Contract: always exactly one JSON line, never a bare stack trace.
@@ -871,4 +892,13 @@ ledger <command> [options] [--pretty]
                                     create transactions from JSON
   delete --wallet W --id T [--id T2 ...] [--dry-run]
   undo-batch --batch B [--dry-run]  delete the transactions of a batch
-Dates are YYYY-MM-DD in Europe/Prague. W is a wallet id or name.''';
+  record list --from D --to D | --batch B [--source S] [--joint]
+              [--status X] [--deleted]
+                                    entry records (local store, no Spendee)
+  record show --id R | --transaction T
+  record update --id R | --transaction T [--source S | --no-source]
+                [--joint yes|no|auto] [--payee P | --no-payee] [--dry-run]
+  record delete --id R | --transaction T [--dry-run]
+                                    soft-delete a record (not in Spendee)
+Dates are YYYY-MM-DD in Europe/Prague. W is a wallet id or name.
+S is a payment source id or nickname.''';

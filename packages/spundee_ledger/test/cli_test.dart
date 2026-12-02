@@ -1,58 +1,11 @@
 import 'dart:convert';
-import 'dart:math';
 
 import 'package:spundee_ledger/cli.dart';
 import 'package:spundee_ledger/spundee_ledger.dart';
 import 'package:test/test.dart';
 
 import 'fake_spendee.dart';
-
-/// Runs the CLI against the fake Spendee backend.
-class Harness {
-  Harness({Map<String, String> env = const {}, String? token = 'refresh-0'})
-    : store = MemoryTokenStore(token) {
-    cli = LedgerCli(
-      backend: SpendeeBackend(fake.client, store),
-      journal: journal,
-      io: CliIo(
-        environment: env,
-        readFile: (path) async => files[path] ?? (throw StateError(path)),
-        readStdin: () async => stdinText,
-        prompt: (_) => promptAnswer,
-        promptSecret: (_) => secretAnswer,
-      ),
-      out: lines.add,
-      clock: () => now,
-      random: Random(1),
-    );
-  }
-
-  final fake = FakeSpendee();
-  DateTime now = DateTime.utc(2026, 11, 30, 19, 5, 7);
-  final journal = MemoryBatchJournal();
-  final MemoryTokenStore store;
-  late final LedgerCli cli;
-  final lines = <String>[];
-  final files = <String, String>{};
-  String stdinText = '';
-  String? promptAnswer;
-  String? secretAnswer;
-
-  Future<(int, Map<String, Object?>)> run(List<String> args) async {
-    lines.clear();
-    final code = await cli.run(args);
-    expect(lines, hasLength(1), reason: 'exactly one JSON line on stdout');
-    expect(lines.single.codeUnits.every((c) => c < 128), isTrue);
-    return (code, (jsonDecode(lines.single) as Map).cast<String, Object?>());
-  }
-}
-
-Map<String, Object?> errorOf(Map<String, Object?> out) =>
-    (out['error']! as Map).cast<String, Object?>();
-
-List<Map<String, Object?>> listOf(Map<String, Object?> out, String key) => [
-  for (final item in out[key]! as List) (item as Map).cast<String, Object?>(),
-];
+import 'harness.dart';
 
 void main() {
   test('help prints usage', () async {

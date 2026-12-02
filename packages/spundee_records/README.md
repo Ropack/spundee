@@ -76,7 +76,7 @@ The schema version is `PRAGMA user_version`. `SqliteRecordStore.open` runs the m
 on 2026-12-02 (Dart 3.14.0, sqlite3 3.9.2) with `example/sqlite_check.dart`, which writes and
 reads one made-up record:
 
-- `dart compile exe` (what `tool/ledger-build.ps1` uses today) builds the exe, but it **fails at
+- `dart compile exe` (what `tool/ledger-build.ps1` used before TREK-84) builds the exe, but it **fails at
   run time**: `Couldn't resolve native function 'sqlite3_initialize' ... No available native
   assets`. A `sqlite3.dll` next to the exe does not help, because the library is looked up as a
   native asset, not by file name.
@@ -90,6 +90,6 @@ dart build cli -t example/sqlite_check.dart -o build/check
 .\build\check\bundle\bin\sqlite_check.exe   # prints: OK: SQLite <version>, schema 1
 ```
 
-So once the ledger CLI depends on this package (TREK-84), `tool/ledger-build.ps1` must switch
-from `dart compile exe` to `dart build cli` and `tool/ledger.cmd` must run the exe from the
-bundle.
+So the ledger CLI, which depends on this package since TREK-84, is built with `dart build cli`
+by `tool/ledger-build.ps1`, and `tool/ledger.cmd` runs the exe from the bundle
+(`packages/spundee_ledger/build/cli/bundle`).
