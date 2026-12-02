@@ -66,13 +66,41 @@ Future<String> _readFile(String path) async {
 String? _ask(String question, {required bool secret}) {
   if (!stdin.hasTerminal) return null;
   stderr.write(question);
-  if (secret) stdin.echoMode = false;
+  if (!secret) return stdin.readLineSync(encoding: utf8)?.trim();
+  return _readSecret();
+}
+
+/// Reads one line without echo, byte by byte with line mode off. The
+/// Windows console's line input stops at 254 characters when echo is off,
+/// which cuts a pasted refresh token (about 440 characters); raw reading
+/// has no such limit.
+String? _readSecret() {
+  stdin.echoMode = false;
+  stdin.lineMode = false;
+  final bytes = <int>[];
   try {
-    return stdin.readLineSync(encoding: utf8)?.trim();
-  } finally {
-    if (secret) {
-      stdin.echoMode = true;
-      stderr.writeln();
+    while (true) {
+      final byte = stdin.readByteSync();
+      if (byte == -1) {
+        if (bytes.isEmpty) return null;
+        break;
+      }
+      if (byte == 13 || byte == 10) break; // Enter
+      if (byte == 3) return null; // Ctrl+C when not handled as a signal
+      if (byte == 8 || byte == 127) {
+        // Remove one character: UTF-8 continuation bytes, then its lead.
+        while (bytes.isNotEmpty && bytes.last & 0xC0 == 0x80) {
+          bytes.removeLast();
+        }
+        if (bytes.isNotEmpty) bytes.removeLast();
+        continue;
+      }
+      bytes.add(byte);
     }
+  } finally {
+    stdin.lineMode = true;
+    stdin.echoMode = true;
+    stderr.writeln();
   }
+  return utf8.decode(bytes, allowMalformed: true).trim();
 }

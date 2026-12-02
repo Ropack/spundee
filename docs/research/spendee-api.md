@@ -37,8 +37,8 @@ Flow (as the web app does it, reproduced by the proof of concept):
    `POST https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=<apiKey>`
    with `{email, password, returnSecureToken: true}`. Returns `idToken` (JWT, valid 1 hour),
    `refreshToken` and `localId` (the Firebase uid).
-   Google-account users (the owner's real account) sign in with Google instead; with the REST API
-   this is `accounts:signInWithIdp` with a Google ID token. Not tested.
+   Google-account users (the owner's real account) sign in with Google instead; see
+   [Google sign-in](#google-sign-in).
 2. **Spendee backend login**
    `POST https://api.spendee.com/v3/auth/login` with headers
    `Authorization: Bearer <idToken>`, `Spendee-Platform: web`, `Spendee-Version: master`,
@@ -64,6 +64,44 @@ token does not expire on its own (it is revoked on password change, account disa
 revoke). So after one sign-in, a stored refresh token lets a client or server run unattended.
 Whether step 2 must be repeated after the claim is set was not tested; the claim is stored on the
 Firebase user, so a later refresh should still carry it (unverified).
+
+### Google sign-in
+
+Investigated 2026-12-02 (TREK-65, decision
+[ADR-0010](../decisions/0010-google-sign-in-by-refresh-token-handover.md)).
+
+- The web app signs in with the Firebase JS SDK (v8 API): `signInWithPopup(GoogleAuthProvider)`
+  on the web, `signInWithCredential` in the mobile apps, then the same `v3/auth/login`.
+- `GET https://www.googleapis.com/identitytoolkit/v3/relyingparty/getProjectConfig?key=<apiKey>`
+  lists the authorized domains: `localhost`, `spendee-app.firebaseapp.com`, `app.spendee.com`,
+  `web-beta.spendee.com`, `web-beta2.spendee.com`, `app-ro.spendee.com`, `beta.spendee.com`.
+- `POST accounts:createAuthUri` with `{providerId: "google.com", continueUri}` returns a Google
+  authorization URL (`response_type=id_token`, client id
+  `320191066468-i8ubo2on46vekd6i8739j0ifch1g5sqh.apps.googleusercontent.com`,
+  `redirect_uri=<continueUri>`). Firebase accepts a `localhost` continue URI, but Google answers
+  **`Error 400: redirect_uri_mismatch`** for `http://localhost:8765/callback` and
+  `http://localhost`: the Firebase-managed client allows only
+  `https://spendee-app.firebaseapp.com/__/auth/handler`. A CLI therefore cannot run the Google
+  OAuth flow itself (no loopback redirect, no own client: `signInWithIdp` accepts only ID tokens
+  of client ids Spendee configured).
+- The SDK keeps the signed-in user in IndexedDB `firebaseLocalStorageDb`, object store
+  `firebaseLocalStorage`, key `firebase:authUser:<apiKey>:[DEFAULT]`; the value has
+  `email` and `stsTokenManager.refreshToken`. That refresh token works with
+  `securetoken.googleapis.com/v1/token` exactly like the email login's token (about 440
+  characters long). Its ID token should already carry `user_uuid`, because the web app ran
+  `v3/auth/login`; the CLI runs that login itself if the claim is missing.
+- Chosen approach: `ledger login --google`. The owner signs in at `app.spendee.com` with Google
+  in a private window, copies the refresh token with a DevTools console snippet, closes the
+  window without signing out and pastes the token at the CLI's no-echo prompt. The CLI refreshes
+  it, runs `v3/auth/login` only if `user_uuid` is missing and stores the rotated refresh token.
+  The ID token's `firebase.sign_in_provider` claim (`google.com` or `password`) is shown by
+  `whoami`.
+- Pitfalls found on the way: the DevTools `copy` helper is gone once a console snippet awaits,
+  so the snippet captures it first; and with echo off the Windows console's line input stops at
+  254 characters, so the CLI reads hidden prompts byte by byte.
+- **Verified on 2026-12-02** with the owner's Google-based test account: `login --google`,
+  `whoami` (`signInProvider: google.com`), `wallets`, `list`, `create` (the transaction appeared
+  in the web app) and `undo-batch`.
 
 ## Firestore data model
 
@@ -220,8 +258,8 @@ Not tested.
   Push of new Spundee transactions can run on the device when the app is online. A server is
   needed only for unattended work while no device is online; this fits the backend decision in
   TREK-13 and is decided in the sync design TREK-35.
-- The owner's real account uses Google sign-in; the sign-in step must support that before
-  TREK-38 (follow-up task).
+- The owner's real account uses Google sign-in; the ledger CLI supports it since TREK-65
+  (ADR-0010).
 
 ## Proof of concept
 
@@ -249,6 +287,5 @@ entry sessions (ADR-0006). It reads wallets, categories and transactions (`runQu
 
 ## Open points (follow-up tasks)
 
-- Google sign-in for the owner's real account (REST `signInWithIdp`): TREK-65.
 - Update, the content of `deletedDocuments`, transfers, labels, recurring templates, incremental query on `updatedAt` and paging over a large history: TREK-66.
 - Terms of service review: TREK-67.

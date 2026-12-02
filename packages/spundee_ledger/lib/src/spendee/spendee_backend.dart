@@ -19,9 +19,21 @@ class SpendeeBackend implements LedgerBackend {
 
   @override
   Future<LedgerAccount> login(String email, String password) async {
-    final session = await _auth.signIn(email, password);
-    return LedgerAccount(userId: session.userUuid, email: session.email);
+    return _account(await _auth.signIn(email, password));
   }
+
+  @override
+  Future<LedgerAccount> loginWithRefreshToken(String refreshToken) async =>
+      _account(await _auth.signInWithRefreshToken(refreshToken));
+
+  @override
+  Future<bool> hasStoredLogin() => _auth.hasStoredLogin();
+
+  LedgerAccount _account(SpendeeSession session) => LedgerAccount(
+    userId: session.userUuid,
+    email: session.email,
+    signInProvider: session.signInProvider,
+  );
 
   @override
   Future<void> logout() => _auth.logout();

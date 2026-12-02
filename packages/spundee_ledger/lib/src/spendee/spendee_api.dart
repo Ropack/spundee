@@ -60,11 +60,15 @@ class SpendeeSession {
     required this.idToken,
     required this.userUuid,
     this.email,
+    this.signInProvider,
   });
 
   final String idToken;
   final String userUuid;
   final String? email;
+
+  /// The Firebase `sign_in_provider` claim: `password` or `google.com`.
+  final String? signInProvider;
 }
 
 /// Sign-in and token refresh.
@@ -97,6 +101,56 @@ class SpendeeAuth {
     final session = _sessionFrom(refreshed.idToken);
     await _store.write(refreshToken);
     return session;
+  }
+
+  /// Signs in with a Firebase refresh token handed over by the owner from a
+  /// Spendee web session (Google accounts, ADR-0010), checks it, completes
+  /// the Spendee backend login if needed and stores it.
+  Future<SpendeeSession> signInWithRefreshToken(String refreshToken) async {
+    final token = refreshToken.trim();
+    if (token.isEmpty || RegExp(r'\s').hasMatch(token)) {
+      throw LedgerException(
+        'invalid_refresh_token',
+        'The pasted value is not a refresh token (empty or contains spaces).',
+      );
+    }
+    if (token.startsWith('eyJ') && token.split('.').length == 3) {
+      throw LedgerException(
+        'invalid_refresh_token',
+        'The pasted value is an ID token (accessToken), not the refresh '
+            'token. Copy stsTokenManager.refreshToken instead.',
+      );
+    }
+    final ({String idToken, String refreshToken}) refreshed;
+    try {
+      refreshed = await _refresh(token);
+    } on LedgerException catch (e) {
+      if (e.code != 'login_expired') rethrow;
+      // The length (never the token) helps to spot a truncated paste.
+      throw LedgerException(
+        'login_failed',
+        'Firebase refused the pasted refresh token (expired, revoked or '
+            'copied incompletely).',
+        details: {...?(e.details as Map?), 'pastedLength': token.length},
+      );
+    }
+    var current = refreshed;
+    if (_claims(current.idToken)['user_uuid'] is! String) {
+      await _spendeeLogin(current.idToken);
+      current = await _refresh(current.refreshToken);
+    }
+    final session = _sessionFrom(current.idToken);
+    await _store.write(current.refreshToken);
+    return session;
+  }
+
+  /// Whether a login is stored.
+  Future<bool> hasStoredLogin() async {
+    try {
+      return await _store.read() != null;
+    } on LedgerException {
+      return true; // Present but unreadable; a new login replaces it.
+    }
   }
 
   /// A fresh session from the stored refresh token.
@@ -163,6 +217,7 @@ class SpendeeAuth {
         'login_expired',
         'The stored Spendee login is no longer valid. The owner runs '
             '`ledger login` again.',
+        details: {'firebaseError': _errorMessage(response.body)},
       );
     }
     final data = _check(response, 'token_refresh_failed');
@@ -181,10 +236,14 @@ class SpendeeAuth {
         'The ID token has no user_uuid claim after the Spendee login.',
       );
     }
+    final firebase = claims['firebase'];
     return SpendeeSession(
       idToken: idToken,
       userUuid: uuid,
       email: claims['email'] as String?,
+      signInProvider: firebase is Map
+          ? firebase['sign_in_provider'] as String?
+          : null,
     );
   }
 
