@@ -7,7 +7,7 @@ need and is isolated from the app-development setup of this repository.
 
 | File | Purpose |
 |---|---|
-| `entry/CLAUDE.md` | Instructions for entry sessions: the account mode and the `Real account: locked` line (ADR-0012), hard rules (no write without an explicit yes, ledger only through `..\tool\ledger.cmd`, no development work). |
+| `entry/CLAUDE.md` | Instructions for entry sessions: the account mode and the `Real account:` lock line (ADR-0012; `unlocked` since TREK-38), hard rules (no write without an explicit yes, ledger only through `..\tool\ledger.cmd`, no development work). |
 | `entry/CLAUDE.local.md` | **Owner only, gitignored.** The account mode of this PC: `Mode` (`test` or `real`) and the expected accounts (`userId`, `email`). Template: `entry/CLAUDE.local.example.md`. |
 | `entry/.claude/skills/spendee-entry/SKILL.md` | The entry procedure: extract, duplicate check (±2 days, three groups), dry-run preview, explicit yes, write, batch id, undo. |
 | `entry/mapping.md` | Hints: the owner's usual wallets and Czech words to categories. Editable by the owner. |
@@ -42,9 +42,10 @@ assume which account it writes to.
   ```
 
   `test` mode may list several test accounts (email and Google); `real` mode lists exactly one.
-- The committed `entry/CLAUDE.md` holds `Real account: locked`. Only the TREK-38 PR changes it to
-  `unlocked`, after Google sign-in, the terms review, a Spendee backup export and the owner's
-  go-ahead. `real` mode works only when both say so (two keys).
+- The committed `entry/CLAUDE.md` holds the lock line. It said `Real account: locked` until the
+  TREK-38 PR changed it to `unlocked` (2026-12-02), after Google sign-in, the terms review, a
+  Spendee backup export and the owner's go-ahead (recorded in TREK-38). Only a reviewed PR changes
+  it again. `real` mode works only when both say so (two keys).
 - Before every `create`, `delete` and `undo-batch` (dry runs included) Claude reads
   `entry/CLAUDE.local.md` from disk again and runs `whoami`. It writes only when the file is
   valid, the mode is allowed, and `whoami`'s `userId` and `email` both match a listed account.
