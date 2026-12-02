@@ -87,14 +87,21 @@ Investigated 2026-12-02 (TREK-65, decision
 - The SDK keeps the signed-in user in IndexedDB `firebaseLocalStorageDb`, object store
   `firebaseLocalStorage`, key `firebase:authUser:<apiKey>:[DEFAULT]`; the value has
   `email` and `stsTokenManager.refreshToken`. That refresh token works with
-  `securetoken.googleapis.com/v1/token` exactly like the email login's token, and its ID token
-  already carries `user_uuid` (the web app ran `v3/auth/login`).
+  `securetoken.googleapis.com/v1/token` exactly like the email login's token (about 440
+  characters long). Its ID token should already carry `user_uuid`, because the web app ran
+  `v3/auth/login`; the CLI runs that login itself if the claim is missing.
 - Chosen approach: `ledger login --google`. The owner signs in at `app.spendee.com` with Google
   in a private window, copies the refresh token with a DevTools console snippet, closes the
   window without signing out and pastes the token at the CLI's no-echo prompt. The CLI refreshes
   it, runs `v3/auth/login` only if `user_uuid` is missing and stores the rotated refresh token.
   The ID token's `firebase.sign_in_provider` claim (`google.com` or `password`) is shown by
   `whoami`.
+- Pitfalls found on the way: the DevTools `copy` helper is gone once a console snippet awaits,
+  so the snippet captures it first; and with echo off the Windows console's line input stops at
+  254 characters, so the CLI reads hidden prompts byte by byte.
+- **Verified on 2026-12-02** with the owner's Google-based test account: `login --google`,
+  `whoami` (`signInProvider: google.com`), `wallets`, `list`, `create` (the transaction appeared
+  in the web app) and `undo-batch`.
 
 ## Firestore data model
 

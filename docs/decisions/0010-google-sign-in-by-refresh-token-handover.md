@@ -1,6 +1,6 @@
 # ADR-0010: Google sign-in by handing over a web session's refresh token
 
-- **Status**: Proposed
+- **Status**: Accepted
 - **Date**: 2026-12-02
 - **Trekker**: TREK-65
 
