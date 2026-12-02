@@ -65,3 +65,6 @@ packages/spundee_ledger/build/
 entry/.tmp/
 entry/.claude/settings.local.json
 entry/CLAUDE.local.md
+
+# Owner's private notes (payment sources and similar); never commit
+/_private/
