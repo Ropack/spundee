@@ -45,7 +45,7 @@ lib/
 test/                  # mirrors lib/
 packages/              # pure-Dart packages (no Flutter), part of the pub workspace
   spundee_ledger/      # ledger adapter, Spendee client, `ledger` CLI (ADR-0006, ADR-0009)
-  spundee_records/     # entry record store: payment sources, attachments (ADR-0011, planned)
+  spundee_records/     # entry record store: payment sources, attachments (ADR-0011)
 tool/                  # scripts; tool/ledger.cmd runs the ledger CLI
 ```
 

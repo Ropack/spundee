@@ -1,0 +1,8 @@
+/// SQLite implementation of the entry record store and its location on disk
+/// (ADR-0011). Needs `dart:io` and the native SQLite library.
+library;
+
+export 'spundee_records.dart';
+export 'src/records_location.dart';
+export 'src/schema.dart' show schemaMigrations, schemaVersion;
+export 'src/sqlite_record_store.dart';
