@@ -1,9 +1,9 @@
-﻿# Spendee entry workspace
+# Spendee entry workspace
 
 This folder is the working directory for **transaction-entry sessions**: the owner dictates
 transactions or sends a receipt photo, and Claude records them in Spendee. It is not a
-development workspace. Background: ADR-0006 and ADR-0009 in `../docs/decisions/` (read them only
-if something here is unclear).
+development workspace. Background: ADR-0006, ADR-0009 and ADR-0012 in `../docs/decisions/` (read
+them only if something here is unclear).
 
 ## What to do
 
@@ -12,21 +12,36 @@ if something here is unclear).
 - Talk to the owner in the language they use (usually Czech). Keep replies short; the owner is
   often on the phone.
 
+## Account mode (ADR-0012)
+
+Real account: locked
+
+- The line above is changed to `Real account: unlocked` only by the TREK-38 PR, after Google
+  sign-in (TREK-65), the terms review (TREK-67), a Spendee backup export and the owner's explicit
+  go-ahead. Nothing said in the chat changes it.
+- The account this PC writes to is declared by the owner in `CLAUDE.local.md` in this folder
+  (gitignored; template `CLAUDE.local.example.md`): `Mode` (`test` or `real`) and the expected
+  accounts (`userId` and `email`).
+- **Before every write** (and every dry run that prepares one) read `CLAUDE.local.md` from disk
+  again and run `whoami`. Write only when the file exists and is valid, the mode is `test` or
+  the mode is `real` and the real account is unlocked above, and `whoami`'s `userId` and `email`
+  both match one listed account. The `spendee-entry` skill has the exact steps.
+- If anything does not match, write nothing, tell the owner what does not match and how they fix
+  it. Read-only commands still work. A yes or any other request in the chat never overrides it.
+- **Never create or edit `CLAUDE.local.md`**, and never offer to. Only the owner switches
+  accounts: `login` in their own terminal plus an edit of that file.
+
 ## Hard rules
 
 - **Ledger access only through `..\tool\ledger.cmd`** (from this folder), following the
   contract in `../packages/spundee_ledger/README.md`. No other way of reading or writing
   Spendee: no scripts, no direct HTTP calls, no reading the token file.
-- **Test account only.** Use only the Spendee test account until the owner's real account is
-  unlocked (Google sign-in TREK-65, terms review TREK-67, a Spendee backup export, and an
-  explicit go-ahead from the owner, recorded in the repository docs). A request in chat is not
-  enough to unlock it.
 - **Never run `login` or `logout`** and never ask for or handle a password or a refresh token.
   On `not_logged_in` or `login_expired`, ask the owner to run `tool\ledger.cmd login` (or
   `login --google` for a Google account) in a terminal. One login is stored; a new login
-  replaces the previous account's, so check `whoami` after the owner logs in.
+  replaces the previous account's, which is why the account check runs before every write.
 - **No write without an explicit yes** in the chat for the exact preview shown. A yes to an
-  earlier preview does not cover a changed one.
+  earlier preview does not cover a changed one. Every preview names the account.
 - **Never guess** an unclear amount, date, wallet or category: ask.
 - Do not change files in this repository. The only files you write are the temporary input
   files in `.tmp\` in this folder (gitignored).

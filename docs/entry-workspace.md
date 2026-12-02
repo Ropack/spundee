@@ -7,24 +7,77 @@ need and is isolated from the app-development setup of this repository.
 
 | File | Purpose |
 |---|---|
-| `entry/CLAUDE.md` | Instructions for entry sessions: hard rules (test account only, no write without an explicit yes, ledger only through `..\tool\ledger.cmd`, no development work). |
+| `entry/CLAUDE.md` | Instructions for entry sessions: the account mode and the `Real account: locked` line (ADR-0012), hard rules (no write without an explicit yes, ledger only through `..\tool\ledger.cmd`, no development work). |
+| `entry/CLAUDE.local.md` | **Owner only, gitignored.** The account mode of this PC: `Mode` (`test` or `real`) and the expected accounts (`userId`, `email`). Template: `entry/CLAUDE.local.example.md`. |
 | `entry/.claude/skills/spendee-entry/SKILL.md` | The entry procedure: extract, duplicate check (±2 days, three groups), dry-run preview, explicit yes, write, batch id, undo. |
 | `entry/mapping.md` | Hints: the owner's usual wallets and Czech words to categories. Editable by the owner. |
-| `entry/.claude/settings.json` | Isolation settings (below) and permissions for the read-only ledger commands. |
+| `entry/.claude/settings.json` | Isolation settings (below) and permissions: read-only ledger commands allowed, writes always asked, `login` and `logout` denied. |
 | `entry/.tmp/` | Temporary `create` input files (gitignored). |
 
 ## Using it
 
-1. The owner signs in once in a terminal: `tool\ledger.cmd login` (test account).
+1. The owner signs in once in a terminal: `tool\ledger.cmd login` (email test account) or
+   `tool\ledger.cmd login --google` (Google account), then copies
+   `entry\CLAUDE.local.example.md` to `entry\CLAUDE.local.md` and fills in the mode and the
+   account from `tool\ledger.cmd whoami` (see [Account mode](#account-mode)).
 2. Start a Claude Code session with `entry\` as the folder (desktop app: new session, choose the
    `entry` folder; terminal: `cd entry` then `claude`). For the phone, enable Remote Control on
    that session.
 3. Dictate or send a photo. Claude shows a duplicate report and a preview, writes only after an
    explicit yes, and reports the batch id. "Vrať to" undoes the batch.
 
-Read-only ledger commands (`whoami`, `wallets`, `categories`, `list`, `batches`) are allowed
-without a prompt. `create`, `delete` and `undo-batch` still ask for tool permission, which is a
-second safeguard after the chat yes. `login` and `logout` are denied.
+## Account mode
+
+Decided in [ADR-0012](decisions/0012-entry-account-mode.md). The ledger CLI stores one login, and
+the owner can replace it at any time from their own terminal, so an entry session must never
+assume which account it writes to.
+
+- `entry/CLAUDE.local.md` (gitignored, loaded into every entry session) declares the mode of
+  this PC and the expected accounts:
+
+  ```markdown
+  - Mode: test
+  - Accounts:
+    - userId: `<userId from whoami>`, email: `<email from whoami>`
+  ```
+
+  `test` mode may list several test accounts (email and Google); `real` mode lists exactly one.
+- The committed `entry/CLAUDE.md` holds `Real account: locked`. Only the TREK-38 PR changes it to
+  `unlocked`, after Google sign-in, the terms review, a Spendee backup export and the owner's
+  go-ahead. `real` mode works only when both say so (two keys).
+- Before every `create`, `delete` and `undo-batch` (dry runs included) Claude reads
+  `entry/CLAUDE.local.md` from disk again and runs `whoami`. It writes only when the file is
+  valid, the mode is allowed, and `whoami`'s `userId` and `email` both match a listed account.
+  Otherwise it writes nothing and says what does not match; read-only commands still work. Every
+  preview and write report starts with `Účet: TEST – <email>` or `Účet: REAL – <email>`.
+- **Switching accounts is the owner's job**: run `tool\ledger.cmd login` (or `login --google`)
+  in a terminal, then edit `entry/CLAUDE.local.md`. The change takes effect at the next write,
+  also in a running session. Claude never runs `login` or `logout` and never creates or edits
+  `entry/CLAUDE.local.md`.
+- No local file (a new PC or a fresh clone) means no writes until the owner creates it.
+
+## Permissions
+
+`entry/.claude/settings.json` sets three lists for the ledger CLI, each in the PowerShell form
+(`..\tool\ledger.cmd ...`) and the Bash form (`../tool/ledger.cmd ...`):
+
+| List | Commands | Why |
+|---|---|---|
+| `allow` | `whoami`, `wallets`, `categories`, `list`, `batches`, `record list`, `record show` | Read-only; no prompt. |
+| `ask` | `create`, `delete`, `undo-batch` | The tool-permission prompt is a second safeguard after the chat yes. |
+| `deny` | `login`, `logout` | Only the owner logs in, in their own terminal. |
+
+The `ask` rules are explicit on purpose. Without them, a write would also prompt (it is not
+allowed), but a "don't ask again" click saves an `allow` rule to
+`entry/.claude/settings.local.json`, and the prompt would be gone for good. Ask rules take
+precedence over allow rules, so the prompt stays even after such a click. To remove the prompt
+on purpose, the owner has to change the committed `entry/.claude/settings.json`.
+`test/entry_workspace_test.dart` checks that the ask and deny rules are present.
+
+The rules match only the relative forms `..\tool\ledger.cmd` (PowerShell) and
+`../tool/ledger.cmd` (Bash), which the skill uses. Another spelling (an absolute path, or
+`ledger.exe` directly) is not matched by them; it is not allowed either, so it still prompts,
+but a "don't ask again" click on such a form would not be overridden.
 
 ## Isolation: what Claude Code loads and how `entry/` stops it
 
