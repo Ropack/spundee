@@ -28,6 +28,14 @@
       "Bash(../tool/ledger.cmd record list:*)",
       "Bash(../tool/ledger.cmd record show:*)"
     ],
+    "ask": [
+      "PowerShell(..\\tool\\ledger.cmd create:*)",
+      "PowerShell(..\\tool\\ledger.cmd delete:*)",
+      "PowerShell(..\\tool\\ledger.cmd undo-batch:*)",
+      "Bash(../tool/ledger.cmd create:*)",
+      "Bash(../tool/ledger.cmd delete:*)",
+      "Bash(../tool/ledger.cmd undo-batch:*)"
+    ],
     "deny": [
       "PowerShell(..\\tool\\ledger.cmd login:*)",
       "PowerShell(..\\tool\\ledger.cmd logout:*)",
