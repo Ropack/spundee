@@ -4,12 +4,16 @@ import 'dart:io';
 import 'package:http/http.dart' as http;
 import 'package:spundee_ledger/cli.dart';
 import 'package:spundee_ledger/spundee_ledger.dart';
+import 'package:spundee_records/sqlite.dart';
 
 /// Entry point of the `ledger` CLI. See the package README for the command
 /// contract.
 Future<void> main(List<String> arguments) async {
   final client = http.Client();
   final home = FileTokenStore.defaultHome(Platform.environment);
+  final records = RecordsLocation(home);
+  // Opened only by the `record` commands, closed below.
+  SqliteRecordStore? recordStore;
   final cli = LedgerCli(
     backend: SpendeeBackend(client, FileTokenStore.defaultLocation()),
     journal: FileBatchJournal(
@@ -23,6 +27,9 @@ Future<void> main(List<String> arguments) async {
       promptSecret: (q) => _ask(q, secret: true),
     ),
     out: stdout.writeln,
+    openRecords: () =>
+        recordStore ??= SqliteRecordStore.open(records.databasePath),
+    recordsLocation: records.databasePath,
   );
   try {
     exitCode = await cli.run(arguments);
@@ -39,6 +46,7 @@ Future<void> main(List<String> arguments) async {
     );
     exitCode = 1;
   } finally {
+    await recordStore?.close();
     client.close();
   }
 }

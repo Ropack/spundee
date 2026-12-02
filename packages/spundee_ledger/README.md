@@ -7,7 +7,9 @@ a `LedgerAdapter` interface, its Spendee implementation over Firestore REST
 
 - `lib/spundee_ledger.dart`: interface, models, Spendee client. No `dart:io`, so the app (TREK-72)
   and a remote MCP server (TREK-71) can use it.
-- `lib/cli.dart`: the CLI and its file-based token store and batch journal (`dart:io`).
+- `lib/cli.dart`: the CLI and its file-based token store and batch journal (`dart:io`). The
+  `record` commands use the entry record store of
+  [`spundee_records`](../spundee_records/README.md) (ADR-0011).
 - `bin/ledger.dart`: entry point.
 
 Tests: `dart test` in this folder (CI runs it). They use recorded Firestore responses in
@@ -22,9 +24,12 @@ Call the wrapper [`tool/ledger.cmd`](../../tool/ledger.cmd) from anywhere, for e
 ..\tool\ledger.cmd wallets
 ```
 
-The wrapper builds a native executable (`build/ledger.exe`, gitignored) when the sources changed
-(about 20 s, messages on stderr) and runs it (about 0.4 s per call). Every build starts with
-`dart pub get`, so a missing or stale package configuration needs no manual step. Callers need to
+The wrapper builds a native bundle with `dart build cli` (`build/cli/bundle/bin/ledger.exe` plus
+`build/cli/bundle/lib/sqlite3.dll`, gitignored) when the sources of this package or of
+`spundee_records` changed (messages on stderr) and runs it (about 0.4 s per call). Every build
+starts with `dart pub get`, so a missing or stale package configuration needs no manual step.
+`dart compile exe` is not used: an exe built with it cannot load SQLite
+([spundee_records README](../spundee_records/README.md#native-sqlite-in-a-compiled-program)). Callers need to
 know only the wrapper path and this contract.
 
 ## Command contract
@@ -58,6 +63,11 @@ given by **id or by name** (case-insensitive, must be unique; only active catego
 | `create --file F [--wallet W] [--batch B] [--dry-run]` | `batch`, `transactions: [Transaction]` |
 | `delete --wallet W --id T [--id T2 ...] [--dry-run]` | `deleted: [{wallet, id}]`; all ids must exist and be safe to delete |
 | `undo-batch --batch B [--dry-run]` | `deleted: [Transaction]`, `alreadyGone: [{wallet, id}]` |
+| `record list --from D --to D [filters]` | Entry records in a date range, see [Entry records](#entry-records) |
+| `record list --batch B [filters]` | Entry records of one batch |
+| `record show --id R`, `record show --transaction T` | `record: Record` with `attachments` |
+| `record update --id R [changes] [--dry-run]` (or `--transaction T`) | `before: Record`, `record: Record` |
+| `record delete --id R [--dry-run]` (or `--transaction T`) | `deleted: Record` (soft delete; Spendee is not touched) |
 
 **Transaction** (output):
 
@@ -126,6 +136,79 @@ batch.
 keeps the time of the first undo). Batches created in another account are refused
 (`wrong_account`).
 
+### Entry records
+
+The `record` commands read and edit the local entry record store
+([ADR-0011](../../docs/decisions/0011-entry-record-store.md)): one record per Spendee transaction
+created through the CLI, with what Spendee cannot hold (payment source, joint flag, payee,
+attachments, batch id). They work offline: they never call Spendee and need no login. Every
+result has `store`, the database path. Records of every Spendee account are listed; `account`
+says which one a record belongs to. Recording on `create` and `undo-batch` comes with TREK-87;
+until then the store holds only what was written to it otherwise.
+
+**Record** (output):
+
+```json
+{"id": "6f1c...", "status": "committed", "account": "user-1", "batch": "b20301130-194652-1a2b",
+ "wallet": "f40c...", "walletName": "Test Wallet", "transaction": "8bfc...", "type": "expense",
+ "category": "052e...", "categoryName": "Food & Drink", "amount": "-123.5", "currency": "CZK",
+ "date": "2030-11-30", "time": "18:30", "payee": "Example Shop", "note": "Lunch",
+ "paymentSource": {"id": "0a7d...", "nickname": "test-card", "kind": "card", "joint": false,
+                   "active": true},
+ "jointOverride": null, "joint": false,
+ "createdAt": "2030-11-30T17:46:52.000Z", "updatedAt": "2030-11-30T17:46:53.000Z"}
+```
+
+- `id` is the record id; `transaction` is the Spendee transaction id; `account` is the Spendee
+  user id.
+- `status` is `pending`, `committed`, `failed` or `undone` (relative to the Spendee batch).
+- `amount` is a decimal string, negative for expenses (as in Transaction). `walletName` and
+  `categoryName` are snapshots from entry time. `time`, `payee`, `note` and the snapshots are left
+  out when empty.
+- `paymentSource` is `null` when unknown. `active` is `false` for a retired or deleted source;
+  its `nickname`, `kind` and `joint` are missing if the source no longer exists in the store.
+- `jointOverride` is `null` (joint follows the source), `true` or `false`. `joint` is the result:
+  the override when set, otherwise the source's `joint`, otherwise `false`.
+- `deletedAt` appears only on deleted records.
+
+**Selecting one record** (`show`, `update`, `delete`): `--id R` (record id) or
+`--transaction T` (Spendee transaction id), exactly one of them. `show` also finds deleted
+records; `update` and `delete` refuse them with `record_deleted`.
+
+**Payment sources** (`S`) are given by id or nickname (case-insensitive). Active sources are
+matched first, then retired ones; deleted sources only by id. Managing sources comes with
+TREK-86.
+
+`record list` options:
+
+| Option | Meaning |
+|---|---|
+| `--from D --to D` | Entry date range, both days inclusive. Required unless `--batch` is given; can be combined with it. |
+| `--batch B` | Only records of this batch. |
+| `--source S` | Only records paid from this source (retired sources allowed). |
+| `--joint` | Only joint records (see `joint` above). |
+| `--status X` | Only records with this status. |
+| `--deleted` | Include deleted records. |
+
+Result: `count`, `records: [Record]` (by date, time, then creation), plus the filters used.
+
+`record show` adds `attachments: [{id, sha256, mediaType, sizeBytes, originalName}]` (live links
+only; never file contents).
+
+`record update` changes only these fields, at least one per call:
+
+| Option | Effect |
+|---|---|
+| `--source S`, `--no-source` | Set (active sources only, else `payment_source_inactive`) or clear the payment source. |
+| `--joint yes`, `no`, `auto` | Set `jointOverride` to `true`, `false` or empty. |
+| `--payee P`, `--no-payee` | Set (trimmed, non-empty) or clear the payee. |
+
+`--dry-run` returns the changed record without saving it. Amount, date, category and the other
+Spendee fields are never changed here: they mirror Spendee.
+
+`record delete` soft-deletes one record (`deletedAt` is set, the status stays). It does **not**
+delete the Spendee transaction; use `delete` or `undo-batch` for that.
+
 ### Delete safety
 
 `delete` and `undo-batch` delete only regular transactions in the known document shape
@@ -148,6 +231,12 @@ transfer would orphan the other side, and an unknown shape means Spendee changed
 `token_refresh_failed`,
 `spendee_login_failed`, `unexpected_response`, `build_failed` (wrapper).
 
+Record commands add: `unknown_record`, `ambiguous_record`, `record_deleted`,
+`unknown_payment_source`, `ambiguous_payment_source`, `payment_source_inactive`, and the record
+store codes (`spundee_records`): `store_open_failed`, `schema_too_new`, `store_busy` (another
+process holds the database; safe to retry), `constraint_failed`, `storage_failed`,
+`invalid_record`, `not_found`.
+
 On `not_logged_in`, `login_expired` or `token_store_corrupt`, stop and ask the owner to run
 `tool\ledger.cmd login` (or `login --google` for a Google account) in a terminal. `network_error` is safe to retry; `write_unknown` is
 not (see Batches).
@@ -166,6 +255,10 @@ not (see Batches).
   password changes. For a Google account, changing the Google password or signing out of
   Google does not reach Firebase, so the token keeps working. Then calls fail with
   `login_expired` and the owner logs in again.
+- The entry record store is `%APPDATA%\spundee\records\entries.db` (SQLite), next to the
+  token and the journal; attachments go to `%APPDATA%\spundee\records\attachments\`
+  (ADR-0011). The file is created on the first `record` command. Nothing there is ever written
+  to the repository.
 - **One login is stored.** A `login` of another account (for example the Google test account
   after the email test account) **replaces** the stored token; the result says
   `replacedPreviousLogin: true`. Check `whoami` (`email`, `signInProvider`) to see which account
@@ -197,4 +290,5 @@ The CLI checks the token with a refresh, completes the Spendee login if needed a
 rotated token. There is no environment-variable or file input for it. A pasted ID token
 (`eyJ...`) or a value with spaces is refused with `invalid_refresh_token`; a revoked or
 incomplete token with `login_failed`. Neither changes the stored login.
-- `SPUNDEE_LEDGER_HOME` overrides the `%APPDATA%\spundee` directory (token and journal).
+- `SPUNDEE_LEDGER_HOME` overrides the `%APPDATA%\spundee` directory (token, journal and record
+  store).
