@@ -1,0 +1,84 @@
+# spundee_records
+
+Local store for transactions entered through Claude chat sessions
+([ADR-0011](../../docs/decisions/0011-entry-record-store.md)). It records each Spendee
+transaction created by the ledger CLI together with what Spendee cannot hold: the payment source,
+the joint flag, receipt attachments, and the Spendee and batch ids. Pure Dart, no Flutter.
+
+- `lib/spundee_records.dart`: models (`EntryRecord`, `PaymentSource`, `Attachment`,
+  `EntryAttachment`), the `RecordStore` interface, the joint rule (`isJointEntry`), record ids
+  (`newRecordId`) and `MemoryRecordStore` for tests. No `dart:io` or FFI (checked by
+  `test/pure_core_test.dart`), so the app and a hosted server can use it.
+- `lib/sqlite.dart`: `SqliteRecordStore` on [`package:sqlite3`](https://pub.dev/packages/sqlite3)
+  with plain SQL, the schema and its migrations, and `RecordsLocation`.
+
+Tests: `dart test` in this folder (CI runs it). The same contract suite
+(`test/store_contract.dart`) runs against the memory store, an in-memory SQLite database and a
+temporary SQLite file. Tests use made-up data only.
+
+## Location
+
+| What | Path |
+|---|---|
+| Database | `<home>\records\entries.db` |
+| Attachments | `<home>\records\attachments\<first 2 hex>\<sha256>.<ext>` |
+
+`<home>` is `SPUNDEE_LEDGER_HOME` when set, otherwise `%APPDATA%\spundee` (`~/.config/spundee`
+without `APPDATA`): the same home as the ledger CLI's stored login and batch journal. Use
+`RecordsLocation.fromEnvironment()`. Nothing in this folder is ever written to the repository.
+
+## Schema
+
+Tables `entries`, `payment_sources`, `attachments` and `entry_attachments` as listed in ADR-0011
+(`lib/src/schema.dart`). Rules:
+
+- `TEXT` and `INTEGER` column types only, so the schema can move to another SQL database.
+- Every table has `id` (client UUID v4), `createdAt`, `updatedAt` and `deletedAt` (soft delete).
+- Timestamps are UTC ISO-8601 text with microseconds, fixed width
+  (`2030-01-01T08:00:00.000000Z`), so text order is time order.
+- Money is a signed integer in minor units of `currency` (haléře for CZK); expenses are negative.
+- `date` is `YYYY-MM-DD`, `time` is `HH:mm` (Europe/Prague), as in the ledger contract.
+- Booleans are `0`/`1`; `jointOverride` is `NULL` when not set.
+- Partial unique indexes: one active payment source per nickname, one live entry per Spendee
+  transaction id, one live link per entry and attachment. `attachments.sha256` is unique.
+
+The schema version is `PRAGMA user_version`. `SqliteRecordStore.open` runs the missing steps of
+`schemaMigrations` (one transaction per step) and refuses a file from a newer version with
+`schema_too_new`. To change the schema, append a step; never edit a released one.
+
+## Store rules
+
+- New records bring their own id and UTC timestamps; updates keep `id` and `createdAt` and set
+  `updatedAt` from the store clock. Only the editable entry fields change on update: status,
+  time, payee, note, name snapshots, payment source, joint override and `deletedAt`.
+- `addEntries` stores a whole batch or nothing.
+- `setBatchStatus(batch, undone, softDelete: true)` is the undo path.
+- An entry is joint when `jointOverride` is `true`, or when it is empty and its payment source is
+  joint.
+- Errors are `RecordStoreException` with a stable `code` (`RecordStoreErrors`): `invalid_record`,
+  `not_found`, `duplicate_id`, `nickname_taken`, `duplicate_transaction`,
+  `duplicate_attachment`, `schema_too_new`, `store_open_failed`.
+
+## Native SQLite in a compiled program
+
+`package:sqlite3` 3.x ships SQLite through a Dart build hook (native assets). Checked on Windows
+on 2026-12-02 (Dart 3.14.0, sqlite3 3.9.2) with `example/sqlite_check.dart`, which writes and
+reads one made-up record:
+
+- `dart compile exe` (what `tool/ledger-build.ps1` uses today) builds the exe, but it **fails at
+  run time**: `Couldn't resolve native function 'sqlite3_initialize' ... No available native
+  assets`. A `sqlite3.dll` next to the exe does not help, because the library is looked up as a
+  native asset, not by file name.
+- `dart build cli` **works**: it runs the build hook and writes a bundle with
+  `bin\<name>.exe` and `lib\sqlite3.dll` (SQLite 3.54.1). The exe finds the library through its
+  relative path, so the bundle must be kept or copied as a whole.
+
+```powershell
+cd packages/spundee_records
+dart build cli -t example/sqlite_check.dart -o build/check
+.\build\check\bundle\bin\sqlite_check.exe   # prints: OK: SQLite <version>, schema 1
+```
+
+So once the ledger CLI depends on this package (TREK-84), `tool/ledger-build.ps1` must switch
+from `dart compile exe` to `dart build cli` and `tool/ledger.cmd` must run the exe from the
+bundle.
