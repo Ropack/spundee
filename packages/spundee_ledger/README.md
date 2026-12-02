@@ -68,6 +68,8 @@ given by **id or by name** (case-insensitive, must be unique; only active catego
 | `record show --id R`, `record show --transaction T` | `record: Record` with `attachments` |
 | `record update --id R [changes] [--dry-run]` (or `--transaction T`) | `before: Record`, `record: Record` |
 | `record delete --id R [--dry-run]` (or `--transaction T`) | `deleted: Record` (soft delete; Spendee is not touched) |
+| `record attach --id R --file F [--file F2 ...] [--dry-run]` (or `--transaction T`) | `record`, `transaction`, `attached: [Attachment]`, see [Receipt attachments](#receipt-attachments) |
+| `record detach --id R --attachment A [--dry-run]` (or `--transaction T`) | `record`, `transaction`, `detached: Attachment` |
 
 **Transaction** (output):
 
@@ -171,9 +173,9 @@ until then the store holds only what was written to it otherwise.
   the override when set, otherwise the source's `joint`, otherwise `false`.
 - `deletedAt` appears only on deleted records.
 
-**Selecting one record** (`show`, `update`, `delete`): `--id R` (record id) or
-`--transaction T` (Spendee transaction id), exactly one of them. `show` also finds deleted
-records; `update` and `delete` refuse them with `record_deleted`.
+**Selecting one record** (`show`, `update`, `delete`, `attach`, `detach`): `--id R` (record id)
+or `--transaction T` (Spendee transaction id), exactly one of them. `show` also finds deleted
+records; the other commands refuse them with `record_deleted`.
 
 **Payment sources** (`S`) are given by id or nickname (case-insensitive). Active sources are
 matched first, then retired ones; deleted sources only by id. Managing sources comes with
@@ -192,8 +194,8 @@ TREK-86.
 
 Result: `count`, `records: [Record]` (by date, time, then creation), plus the filters used.
 
-`record show` adds `attachments: [{id, sha256, mediaType, sizeBytes, originalName}]` (live links
-only; never file contents).
+`record show` adds `attachments: [Attachment]` (live links only, oldest first; never file
+contents), see [Receipt attachments](#receipt-attachments).
 
 `record update` changes only these fields, at least one per call:
 
@@ -208,6 +210,43 @@ Spendee fields are never changed here: they mirror Spendee.
 
 `record delete` soft-deletes one record (`deletedAt` is set, the status stays). It does **not**
 delete the Spendee transaction; use `delete` or `undo-batch` for that.
+
+### Receipt attachments
+
+`record attach` stores receipt photos with a record (ADR-0011, Receipt photos). `--file F` is
+the path Claude Code reports for an image sent into the session (Remote Control:
+`%USERPROFILE%\.claude\uploads\<session>\<id>-image.jpg`; desktop app:
+`%TEMP%\claude\<hash>\<session>\images\<n>.png`). Those paths are transient, so the file is
+**copied at once** into `%APPDATA%\spundee\records\attachments\<first 2 hex>\<sha256>.<ext>`
+and the source path is never kept (only its file name, as `originalName`).
+
+- Accepted: JPEG, PNG, HEIC, WebP and PDF, at most 20 MB (20 971 520 bytes) per file. The type
+  is detected from the file content, not the extension; the stored file gets the extension of
+  the detected type.
+- Every `--file` is checked before anything is copied: one bad file fails the call, and nothing
+  is stored or linked.
+- The same content is stored once. Attaching a photo that is already stored reuses its
+  attachment (`"attachment": "existing"`), so a receipt split into several transactions is
+  linked to each record but kept once. Attaching it again to the same record changes nothing
+  (`"link": "existing"`).
+- `--dry-run` checks the files and returns what would happen, without copying or linking; a new
+  attachment has `"id": null` there.
+
+**Attachment** (output):
+
+```json
+{"id": "3e0b...", "sha256": "ab12...ef", "mediaType": "image/jpeg", "sizeBytes": 3404417,
+ "originalName": "a1b2c3d4-image.jpg",
+ "path": "C:\\Users\\...\\spundee\\records\\attachments\\ab\\ab12...ef.jpg",
+ "attachment": "new", "link": "new"}
+```
+
+`attachment` and `link` appear only in `attach` results. `path` is the stored copy. Output never
+contains file contents.
+
+`record detach --attachment A` removes the link between the record and one attachment, given by
+its `id` or `sha256` (as `record show` lists them); otherwise `attachment_not_linked`. The stored
+file stays: other records may share it, and backups keep it.
 
 ### Delete safety
 
@@ -232,7 +271,10 @@ transfer would orphan the other side, and an unknown shape means Spendee changed
 `spendee_login_failed`, `unexpected_response`, `build_failed` (wrapper).
 
 Record commands add: `unknown_record`, `ambiguous_record`, `record_deleted`,
-`unknown_payment_source`, `ambiguous_payment_source`, `payment_source_inactive`, and the record
+`unknown_payment_source`, `ambiguous_payment_source`, `payment_source_inactive`,
+`attachment_not_linked`, the attachment codes `attachment_not_found` (no such file),
+`attachment_too_large` (over 20 MB), `attachment_type_unsupported` (not JPEG, PNG, HEIC, WebP
+or PDF by content, or empty), `attachment_read_failed`, `attachment_write_failed`, and the record
 store codes (`spundee_records`): `store_open_failed`, `schema_too_new`, `store_busy` (another
 process holds the database; safe to retry), `constraint_failed`, `storage_failed`,
 `invalid_record`, `not_found`.

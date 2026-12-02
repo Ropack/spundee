@@ -13,8 +13,11 @@ import 'fake_spendee.dart';
 
 /// Runs the CLI against the fake Spendee backend.
 class Harness {
-  Harness({Map<String, String> env = const {}, String? token = 'refresh-0'})
-    : store = MemoryTokenStore(token) {
+  Harness({
+    Map<String, String> env = const {},
+    String? token = 'refresh-0',
+    AttachmentFiles? attachments,
+  }) : store = MemoryTokenStore(token) {
     cli = LedgerCli(
       backend: SpendeeBackend(fake.client, store),
       journal: journal,
@@ -32,6 +35,7 @@ class Harness {
         return records;
       },
       recordsLocation: 'memory:records',
+      attachments: attachments ?? _NoAttachmentFiles(),
       clock: () => now,
       random: Random(1),
     );
@@ -60,6 +64,20 @@ class Harness {
     expect(lines.single.codeUnits.every((c) => c < 128), isTrue);
     return (code, (jsonDecode(lines.single) as Map).cast<String, Object?>());
   }
+}
+
+/// Used when a test gives no attachment folder; fails on file access.
+class _NoAttachmentFiles implements AttachmentFiles {
+  @override
+  Future<AttachmentFile> inspect(String sourcePath) =>
+      throw StateError('No attachment folder in this test.');
+
+  @override
+  Future<CopiedAttachmentFile> copyIn(String sourcePath) =>
+      throw StateError('No attachment folder in this test.');
+
+  @override
+  String pathOf(String sha256, String mediaType) => 'test:$sha256';
 }
 
 Map<String, Object?> errorOf(Map<String, Object?> out) =>
