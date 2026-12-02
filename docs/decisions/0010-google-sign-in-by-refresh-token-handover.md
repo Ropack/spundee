@@ -74,7 +74,9 @@ There is one stored login. A login of another account replaces it: `login` repor
   README describes the manual path through the Application tab; revisit then.
 - The token passes through the clipboard; the instructions tell the owner to overwrite the
   clipboard afterwards.
-- The refresh token lives until the Google account's session is revoked (for example in the
-  Google account's security settings or by a password change), like the email login's token.
+- The refresh token has no fixed lifetime. It stops working only when Firebase revokes it
+  (the Spendee user is deleted or disabled, or Spendee revokes its tokens). Changing the Google
+  password does not revoke it, so a leaked token stays valid; it is kept only in
+  `%APPDATA%\spundee`, and Spendee support would have to revoke it.
 - Switching between the email test account and the Google test account needs a new `login` each
   time. Supporting several stored accounts is not needed now; revisit if it becomes routine.

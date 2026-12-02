@@ -160,9 +160,12 @@ not (see Batches).
   Claude never handles the password. Use only the Spendee **test account** until the owner
   decides otherwise (ADR-0006).
 - Only the refresh token is stored: `%APPDATA%\spundee\spendee-auth.json`. Each call exchanges
-  it for a one-hour ID token; nothing else is cached. The refresh token does not expire on its
-  own; it stops working when the account's sessions are revoked (password change, Google
-  security settings). Then calls fail with `login_expired` and the owner logs in again.
+  it for a one-hour ID token; nothing else is cached. The refresh token has no fixed lifetime
+  and no inactivity timeout by default; Firebase revokes it when the Spendee user is deleted
+  or disabled, when its tokens are revoked on Spendee's side, and for email accounts when the
+  password changes. For a Google account, changing the Google password or signing out of
+  Google does not reach Firebase, so the token keeps working. Then calls fail with
+  `login_expired` and the owner logs in again.
 - **One login is stored.** A `login` of another account (for example the Google test account
   after the email test account) **replaces** the stored token; the result says
   `replacedPreviousLogin: true`. Check `whoami` (`email`, `signInProvider`) to see which account
