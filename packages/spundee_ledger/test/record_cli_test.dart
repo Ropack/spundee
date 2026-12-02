@@ -1,7 +1,9 @@
 // Tests of the `record` commands against the in-memory record store.
 // Made-up data only: no real accounts, amounts, payees or receipts.
 
-import 'package:spundee_records/spundee_records.dart';
+import 'dart:io';
+
+import 'package:spundee_records/sqlite.dart';
 import 'package:test/test.dart';
 
 import 'harness.dart';
@@ -66,8 +68,8 @@ EntryRecord _entry(
 /// A harness with three sources and five records:
 /// 1 card, 2 joint source, 3 card marked joint, 4 joint source marked
 /// personal, 5 no source (another batch, another month, income).
-Future<Harness> _seeded() async {
-  final h = Harness();
+Future<Harness> _seeded({AttachmentFiles? attachments}) async {
+  final h = Harness(attachments: attachments);
   final s = h.records;
   await s.addPaymentSource(_source(_card, 'test-card'));
   await s.addPaymentSource(_source(_joint, 'test-joint', joint: true));
@@ -312,7 +314,7 @@ void main() {
       }
     });
 
-    test('lists linked attachments without paths or content', () async {
+    test('lists linked attachments with stored path, no content', () async {
       final h = await _seeded();
       await h.records.addAttachment(
         Attachment(
@@ -334,6 +336,7 @@ void main() {
           'mediaType': 'image/jpeg',
           'sizeBytes': 1234,
           'originalName': 'receipt-test.jpg',
+          'path': 'test:${'ab' * 32}',
         },
       ]);
     });
@@ -545,6 +548,287 @@ void main() {
       expect(code, 0, reason: h.lines.single);
       expect(out['dryRun'], isTrue);
       expect((await h.records.entry(_id(102)))!.isDeleted, isFalse);
+    });
+  });
+
+  group('record attach and detach', () {
+    late Directory temp;
+    late RecordsLocation location;
+    late Harness h;
+
+    setUp(() async {
+      temp = Directory.systemTemp.createTempSync('spundee_record_cli_test');
+      location = RecordsLocation('${temp.path}${Platform.pathSeparator}home');
+      h = await _seeded(attachments: DirectoryAttachmentFiles(location));
+    });
+
+    tearDown(() => temp.deleteSync(recursive: true));
+
+    /// A made-up upload: an image signature plus filler, not a real photo.
+    String upload(String name, {String filler = 'made-up', bool png = false}) {
+      final path = '${temp.path}${Platform.pathSeparator}$name';
+      File(path).writeAsBytesSync([
+        if (png) ...[
+          0x89,
+          0x50,
+          0x4E,
+          0x47,
+          0x0D,
+          0x0A,
+          0x1A,
+          0x0A,
+        ] else ...[
+          0xFF,
+          0xD8,
+          0xFF,
+          0xE0,
+        ],
+        ...filler.codeUnits,
+      ]);
+      return path;
+    }
+
+    List<Map<String, Object?>> shown(Map<String, Object?> out) => [
+      for (final a in (out['record']! as Map)['attachments']! as List)
+        (a as Map).cast<String, Object?>(),
+    ];
+
+    bool nothingStored() =>
+        !Directory(location.attachmentsDirectory).existsSync();
+
+    test('copies the file, links it and shows it', () async {
+      final source = upload('a1b2c3d4-image.jpg');
+      final (code, out) = await h.run([
+        'record',
+        'attach',
+        '--id',
+        _id(101),
+        '--file',
+        source,
+      ]);
+      expect(code, 0, reason: '$out');
+      expect(out['dryRun'], isFalse);
+      expect(out['record'], _id(101));
+      expect(out['transaction'], 'tx-test-1');
+      final attached = listOf(out, 'attached').single;
+      expect(attached['attachment'], 'new');
+      expect(attached['link'], 'new');
+      expect(attached['mediaType'], 'image/jpeg');
+      expect(attached['originalName'], 'a1b2c3d4-image.jpg');
+      final path = attached['path']! as String;
+      expect(path, startsWith(location.attachmentsDirectory));
+      expect(path, endsWith('${attached['sha256']}.jpg'));
+      expect(File(path).readAsBytesSync(), File(source).readAsBytesSync());
+
+      // The transient source can disappear; the record keeps its copy.
+      File(source).deleteSync();
+      final (_, show) = await h.run(['record', 'show', '--id', _id(101)]);
+      expect(shown(show), [
+        {
+          'id': attached['id'],
+          'sha256': attached['sha256'],
+          'mediaType': 'image/jpeg',
+          'sizeBytes': attached['sizeBytes'],
+          'originalName': 'a1b2c3d4-image.jpg',
+          'path': path,
+        },
+      ]);
+      expect(File(path).existsSync(), isTrue);
+    });
+
+    test('a photo shared by split transactions is stored once', () async {
+      final (_, first) = await h.run([
+        'record',
+        'attach',
+        '--transaction',
+        'tx-test-1',
+        '--file',
+        upload('1.jpg'),
+      ]);
+      final (_, second) = await h.run([
+        'record',
+        'attach',
+        '--transaction',
+        'tx-test-2',
+        '--file',
+        upload('2.jpg'),
+      ]);
+      final a = listOf(first, 'attached').single;
+      final b = listOf(second, 'attached').single;
+      expect(b['attachment'], 'existing');
+      expect(b['link'], 'new');
+      expect(b['id'], a['id']);
+      expect(b['path'], a['path']);
+      final stored = Directory(location.attachmentsDirectory)
+          .listSync(recursive: true)
+          .whereType<File>();
+      expect(stored, hasLength(1));
+
+      // Attaching the same photo again changes nothing.
+      final (_, again) = await h.run([
+        'record',
+        'attach',
+        '--id',
+        _id(101),
+        '--file',
+        upload('3.jpg'),
+      ]);
+      expect(listOf(again, 'attached').single['link'], 'existing');
+      final (_, show) = await h.run(['record', 'show', '--id', _id(101)]);
+      expect(shown(show), hasLength(1));
+    });
+
+    test('several files in one call', () async {
+      final (code, out) = await h.run([
+        'record',
+        'attach',
+        '--id',
+        _id(101),
+        '--file',
+        upload('page1.jpg', filler: 'page 1'),
+        '--file',
+        upload('page2.png', png: true),
+      ]);
+      expect(code, 0);
+      expect(
+        [for (final a in listOf(out, 'attached')) a['mediaType']],
+        ['image/jpeg', 'image/png'],
+      );
+      final (_, show) = await h.run(['record', 'show', '--id', _id(101)]);
+      expect(shown(show), hasLength(2));
+    });
+
+    test('--dry-run checks and copies nothing', () async {
+      final (code, out) = await h.run([
+        'record',
+        'attach',
+        '--id',
+        _id(101),
+        '--file',
+        upload('a.jpg'),
+        '--dry-run',
+      ]);
+      expect(code, 0);
+      expect(out['dryRun'], isTrue);
+      final attached = listOf(out, 'attached').single;
+      expect(attached['id'], isNull);
+      expect(attached['attachment'], 'new');
+      expect(attached['link'], 'new');
+      expect(attached['path'], endsWith('.jpg'));
+      expect(nothingStored(), isTrue);
+      expect(await h.records.attachmentsOf(_id(101)), isEmpty);
+    });
+
+    test('type, size and missing file errors store nothing', () async {
+      final text = '${temp.path}${Platform.pathSeparator}note.jpg';
+      File(text).writeAsStringSync('not an image');
+      final big = '${temp.path}${Platform.pathSeparator}big.jpg';
+      File(big).writeAsBytesSync([
+        0xFF,
+        0xD8,
+        0xFF,
+        ...List.filled(maxAttachmentBytes, 0),
+      ]);
+      final missing = '${temp.path}${Platform.pathSeparator}gone.jpg';
+      for (final (path, expected) in [
+        (text, 'attachment_type_unsupported'),
+        (big, 'attachment_too_large'),
+        (missing, 'attachment_not_found'),
+      ]) {
+        final (code, out) = await h.run([
+          'record',
+          'attach',
+          '--id',
+          _id(101),
+          // A good file first: a bad one later still stores nothing.
+          '--file',
+          upload('good.jpg'),
+          '--file',
+          path,
+        ]);
+        expect(code, 1);
+        expect(errorOf(out)['code'], expected);
+      }
+      expect(nothingStored(), isTrue);
+      expect(await h.records.attachmentsOf(_id(101)), isEmpty);
+    });
+
+    test('attach needs a file and a live record', () async {
+      var (code, out) = await h.run(['record', 'attach', '--id', _id(101)]);
+      expect(code, 2);
+      expect(errorOf(out)['code'], 'usage');
+      await h.records.deleteEntry(_id(102));
+      (code, out) = await h.run([
+        'record',
+        'attach',
+        '--id',
+        _id(102),
+        '--file',
+        upload('a.jpg'),
+      ]);
+      expect(code, 1);
+      expect(errorOf(out)['code'], 'record_deleted');
+      expect(nothingStored(), isTrue);
+    });
+
+    test('detach by id or hash unlinks only that record', () async {
+      final file = upload('a.jpg');
+      final (_, out) = await h.run([
+        'record',
+        'attach',
+        '--id',
+        _id(101),
+        '--file',
+        file,
+      ]);
+      await h.run(['record', 'attach', '--id', _id(102), '--file', file]);
+      final attached = listOf(out, 'attached').single;
+
+      var (code, detach) = await h.run([
+        'record',
+        'detach',
+        '--id',
+        _id(101),
+        '--attachment',
+        attached['sha256']! as String,
+        '--dry-run',
+      ]);
+      expect(code, 0);
+      expect(detach['dryRun'], isTrue);
+      expect(await h.records.attachmentsOf(_id(101)), hasLength(1));
+
+      (code, detach) = await h.run([
+        'record',
+        'detach',
+        '--transaction',
+        'tx-test-1',
+        '--attachment',
+        attached['id']! as String,
+      ]);
+      expect(code, 0);
+      expect(detach['dryRun'], isFalse);
+      expect((detach['detached']! as Map)['id'], attached['id']);
+      expect(await h.records.attachmentsOf(_id(101)), isEmpty);
+      // The other record and the stored file stay.
+      expect(await h.records.attachmentsOf(_id(102)), hasLength(1));
+      expect(File(attached['path']! as String).existsSync(), isTrue);
+
+      (code, detach) = await h.run([
+        'record',
+        'detach',
+        '--id',
+        _id(101),
+        '--attachment',
+        attached['id']! as String,
+      ]);
+      expect(code, 1);
+      expect(errorOf(detach)['code'], 'attachment_not_linked');
+    });
+
+    test('detach needs --attachment', () async {
+      final (code, out) = await h.run(['record', 'detach', '--id', _id(101)]);
+      expect(code, 2);
+      expect(errorOf(out)['code'], 'usage');
     });
   });
 }

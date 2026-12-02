@@ -9,8 +9,12 @@ the joint flag, receipt attachments, and the Spendee and batch ids. Pure Dart, n
   `EntryAttachment`), the `RecordStore` interface, the joint rule (`isJointEntry`), record ids
   (`newRecordId`) and `MemoryRecordStore` for tests. No `dart:io` or FFI (checked by
   `test/pure_core_test.dart`), so the app and a hosted server can use it.
+  Also the attachment rules: `AttachmentType` (accepted types, detected from content),
+  `maxAttachmentBytes`, `AttachmentErrors`, the `AttachmentFiles` interface and
+  `importAttachment`.
 - `lib/sqlite.dart`: `SqliteRecordStore` on [`package:sqlite3`](https://pub.dev/packages/sqlite3)
-  with plain SQL, the schema and its migrations, and `RecordsLocation`.
+  with plain SQL, the schema and its migrations, `RecordsLocation`, and
+  `DirectoryAttachmentFiles` (the attachment folder on disk).
 
 Tests: `dart test` in this folder (CI runs it). The same contract suite
 (`test/store_contract.dart`) runs against the memory store, an in-memory SQLite database and a
@@ -69,6 +73,31 @@ The schema version is `PRAGMA user_version`. `SqliteRecordStore.open` runs the m
   `storage_failed` (anything else).
 - Migrations read the schema version inside the write transaction, so two processes opening a
   new database at the same time do not run a step twice.
+
+## Attachments
+
+Receipt photos and PDFs (ADR-0011, Receipt photos). The attachment record (`attachments`) holds
+`sha256`, `mediaType`, `sizeBytes` and `originalName`; the file lives in the attachment folder,
+named by its hash, so the same content is stored once and can be linked to several entries
+(`entry_attachments`).
+
+- Accepted: JPEG, PNG, HEIC, WebP and PDF, at most `maxAttachmentBytes` (20 MB).
+  `AttachmentType.detect` reads the type from the first bytes (file signature, or the `ftyp`
+  brands for HEIC); the extension of the source is not trusted. The stored file gets the
+  extension of the detected type.
+- `DirectoryAttachmentFiles.copyIn(path)` reads the source once (size checked before reading),
+  checks it, hashes it and writes it through a temporary file and a rename. A stored file with
+  the same hash and size is kept; one with another size (damaged) is replaced. `inspect(path)`
+  does the same checks without writing (dry runs).
+- Source paths are never stored: Claude Code's upload paths are transient. Only the file name
+  is kept, as `originalName`.
+- `importAttachment(store, files, path)` copies the file and returns the attachment record for
+  its content, the existing one or a new one. It does not link; call `linkAttachment`. The
+  ledger's `record attach` and, with TREK-87, `create` use it.
+- Errors are `RecordStoreException` with an `AttachmentErrors` code: `attachment_not_found`,
+  `attachment_too_large`, `attachment_type_unsupported` (also an empty file),
+  `attachment_read_failed`, `attachment_write_failed`.
+- Unlinking keeps the file. Removing unused files belongs with the backup work (TREK-91).
 
 ## Native SQLite in a compiled program
 

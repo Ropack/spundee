@@ -12,6 +12,7 @@ environment:
 resolution: workspace
 
 dependencies:
+  crypto: ^3.0.6
   sqlite3: ^3.9.2
 
 dev_dependencies:

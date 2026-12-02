@@ -3,15 +3,18 @@ part of 'cli.dart';
 /// The `record` command group: read and edit the local entry record store
 /// (ADR-0011). These commands never talk to Spendee and need no login.
 class _RecordCommands {
-  _RecordCommands(this.store, this.location);
+  _RecordCommands(this.store, this.location, this.files, this.clock);
 
   final RecordStore store;
   final String location;
+  final AttachmentFiles files;
+  final DateTime Function() clock;
 
   Future<Map<String, Object?>> run(List<String> args) {
     if (args.isEmpty) {
       throw _UsageException(
-        'record needs a subcommand: list, show, update or delete.',
+        'record needs a subcommand: list, show, update, delete, attach or '
+        'detach.',
       );
     }
     final sub = args.removeAt(0);
@@ -20,6 +23,8 @@ class _RecordCommands {
       'show' => _show(args),
       'update' => _update(args),
       'delete' => _delete(args),
+      'attach' => _attach(args),
+      'detach' => _detach(args),
       _ => throw _UsageException('Unknown record subcommand "$sub".'),
     };
   }
@@ -100,16 +105,7 @@ class _RecordCommands {
       'store': location,
       'record': {
         ..._render(entry, sources),
-        'attachments': [
-          for (final a in attachments)
-            {
-              'id': a.id,
-              'sha256': a.sha256,
-              'mediaType': a.mediaType,
-              'sizeBytes': a.sizeBytes,
-              'originalName': ?a.originalName,
-            },
-        ],
+        'attachments': [for (final a in attachments) _renderAttachment(a)],
       },
     };
   }
@@ -213,7 +209,116 @@ class _RecordCommands {
     };
   }
 
+  Future<Map<String, Object?>> _attach(List<String> args) async {
+    final r =
+        (_selectorParser()
+              ..addMultiOption('file')
+              ..addFlag('dry-run', negatable: false))
+            .parse(args);
+    LedgerCli._noRest(r);
+    final paths = r.multiOption('file');
+    if (paths.isEmpty) {
+      throw _UsageException('record attach needs --file <path>.');
+    }
+    final entry = await _select(r, allowDeleted: false);
+    final linked = {for (final a in await store.attachmentsOf(entry.id)) a.id};
+    // Check every file before copying any, so a bad file changes nothing.
+    final checked = [for (final path in paths) await files.inspect(path)];
+    final dryRun = r.flag('dry-run');
+    final attached = <Map<String, Object?>>[];
+    if (dryRun) {
+      for (final file in checked) {
+        final existing = await store.attachmentBySha256(file.sha256);
+        attached.add({
+          'id': existing?.id,
+          'sha256': file.sha256,
+          'mediaType': file.type.mediaType,
+          'sizeBytes': file.sizeBytes,
+          'originalName': file.originalName,
+          'path': files.pathOf(file.sha256, file.type.mediaType),
+          'attachment': existing == null ? 'new' : 'existing',
+          'link': existing != null && linked.contains(existing.id)
+              ? 'existing'
+              : 'new',
+        });
+      }
+    } else {
+      // Copy at once: the source paths are transient and never kept.
+      for (final path in paths) {
+        final imported = await importAttachment(
+          store,
+          files,
+          path,
+          clock: clock,
+        );
+        final attachment = imported.attachment;
+        final wasLinked = !linked.add(attachment.id);
+        await store.linkAttachment(entry.id, attachment.id);
+        attached.add({
+          ..._renderAttachment(attachment),
+          'attachment': imported.created ? 'new' : 'existing',
+          'link': wasLinked ? 'existing' : 'new',
+        });
+      }
+    }
+    return {
+      'dryRun': dryRun,
+      'store': location,
+      'record': entry.id,
+      'transaction': entry.spendeeTransactionId,
+      'attached': attached,
+    };
+  }
+
+  Future<Map<String, Object?>> _detach(List<String> args) async {
+    final r =
+        (_selectorParser()
+              ..addOption('attachment')
+              ..addFlag('dry-run', negatable: false))
+            .parse(args);
+    LedgerCli._noRest(r);
+    final ref = r.option('attachment');
+    if (ref == null) {
+      throw _UsageException(
+        'record detach needs --attachment <attachment id or sha256>.',
+      );
+    }
+    final entry = await _select(r, allowDeleted: false);
+    final key = ref.trim().toLowerCase();
+    final attachment = (await store.attachmentsOf(entry.id))
+        .where((a) => a.id == key || a.sha256 == key)
+        .firstOrNull;
+    if (attachment == null) {
+      throw LedgerException(
+        'attachment_not_linked',
+        'Record ${entry.id} has no attachment "$ref".',
+      );
+    }
+    final dryRun = r.flag('dry-run');
+    if (!dryRun) await store.unlinkAttachment(entry.id, attachment.id);
+    return {
+      'dryRun': dryRun,
+      'store': location,
+      'record': entry.id,
+      'transaction': entry.spendeeTransactionId,
+      'detached': _renderAttachment(attachment),
+    };
+  }
+
   // ----------------------------------------------------------------- helpers
+
+  /// One attachment in the CLI contract: metadata and the stored path,
+  /// never the file content.
+  Map<String, Object?> _renderAttachment(Attachment a) => {
+    'id': a.id,
+    'sha256': a.sha256,
+    'mediaType': a.mediaType,
+    'sizeBytes': a.sizeBytes,
+    'originalName': ?a.originalName,
+    'path': AttachmentType.byMediaType(a.mediaType) == null
+        ? null
+        : files.pathOf(a.sha256, a.mediaType),
+  };
 
   static final _statusNames = [for (final s in EntryStatus.values) s.name];
 
