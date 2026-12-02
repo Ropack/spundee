@@ -30,6 +30,7 @@ Future<void> main(List<String> arguments) async {
     openRecords: () =>
         recordStore ??= SqliteRecordStore.open(records.databasePath),
     recordsLocation: records.databasePath,
+    attachments: DirectoryAttachmentFiles(records),
   );
   try {
     exitCode = await cli.run(arguments);
