@@ -74,6 +74,11 @@ precedence over allow rules, so the prompt stays even after such a click. To rem
 on purpose, the owner has to change the committed `entry/.claude/settings.json`.
 `test/entry_workspace_test.dart` checks that the ask and deny rules are present.
 
+The rules match only the relative forms `..\tool\ledger.cmd` (PowerShell) and
+`../tool/ledger.cmd` (Bash), which the skill uses. Another spelling (an absolute path, or
+`ledger.exe` directly) is not matched by them; it is not allowed either, so it still prompts,
+but a "don't ask again" click on such a form would not be overridden.
+
 ## Isolation: what Claude Code loads and how `entry/` stops it
 
 Verified on 2026-11-30 with Claude Code 2.1.330 on Windows, by running `claude -p "/context"`

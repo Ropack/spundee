@@ -150,5 +150,11 @@ stays a second safeguard after the chat yes even if the owner once clicked "don'
   enough, or when the remote MCP server (TREK-71) needs the same check on the server.
 - Reads of an unexpected account are allowed, so data of that account can appear in the chat.
   The owner accepted this.
+- Accepted exposure (owner's decision, 2026-12-02, TREK-77 review): there are no permission
+  rules (`ask` or `deny`) on `entry/CLAUDE.local.md` or `entry/CLAUDE.md`. In the `acceptEdits`
+  or auto permission mode, Claude could edit the local file or the `Real account:` line without
+  a prompt; only the instruction stops it. The owner chose this because the tool is mainly for
+  their own use and they do not want more locks. A CLI-side account check (for example an
+  expected-user option on write commands) was also not wanted now.
 - A fresh clone or a new PC has no local file, so nothing can be written until the owner creates
   it from the template. That is the intended safe default.
