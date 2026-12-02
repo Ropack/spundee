@@ -260,21 +260,23 @@ transactions; they may be legacy and were not tested.
 | Topic | Section | What it says |
 | --- | --- | --- |
 | Automated / third-party access | *License and ownership* | The licence forbids accessing Spendee by any means other than the official apps: "you may not access Spendee with other means than the official application". The same sentence forbids to "mine or extract any data from Spendee databases". |
-| Reverse engineering | *License and ownership* | The same sentence forbids modifying, reverse engineering, decoding or decompiling the app or creating derivative works of it. |
+| Reverse engineering | *License and ownership* | The same sentence forbids, among others, modifying, reverse engineering, hacking, decoding, decrypting, decompiling or disassembling the app, creating derivative works of it, and circumventing protection of Paid features. |
 | API use | (none) | No public API is offered and no clause grants API access. Rate limits, bots or scraping are not mentioned by name; the clauses above cover them. The only "API" mentions are Spendee's own bank aggregators (Salt Edge, Plaid) and third-party services (*Payment account synchronization*, *Third-party Services*). |
 | Interference | *Your use of Spendee* | Use only for the intended purpose; no activity that interferes with or illegitimately accesses servers or services of third parties. |
 | Credentials | *Registration and User Account* | Login information must stay confidential and must not be shared; the user is liable for all activity under the account. |
-| Suspension | *Registration and User Account* | Spendee may "suspend your Spendee account at any time". No notice and no reason required. |
-| Termination | *Term and Termination* | Spendee may terminate for any reason with 2 months' notice (immediately only in AML/crime cases). "Termination always includes deletion of your user account." The PDF adds no refunds when terminated for a breach; the web version points to the Refund Policy. |
+| Suspension | *Registration and User Account* | Spendee may "suspend your Spendee account at any time". No notice or reason stated. |
+| Termination | *Term and Termination* | Spendee may terminate for any reason with 2 months' notice; immediately when both parties agree or in AML/crime cases. The user may terminate at any time by e-mail. "Termination always includes deletion of your user account." The PDF rules out refunds on user termination and on termination for a breach; the web version points to the Refund Policy. |
 | Service changes | *Maintenance and Support* | Spendee may change or discontinue features without notice and has no obligation to maintain the app. |
-| Backups | *User content* | The user is solely responsible for backing up their content. |
-| Liability | *Warranties and Limitation of Liability* | No liability for any damages, explicitly including loss of data and use, hacking, failures or modification of the service; total liability capped at USD 50. The service is provided as is, at the user's sole risk. |
+| User content and backups | *User content* | Spendee may remove or disable access to any user content for any reason. The user is solely responsible for backing up their content. |
+| Liability | *Warranties and Limitation of Liability* | To the fullest extent permitted by law, Spendee excludes liability for damages, explicitly including loss of data and use, hacking, failures or modification of the service; total liability is capped at USD 50. The exclusion does not cover fraud, misrepresentation or personal injury or death, and the Terms note it may not fully apply in some jurisdictions. The service is provided as is, at the user's sole risk. |
 | Indemnification | *Indemnification* | The user indemnifies Spendee against third-party claims arising out of their use. |
 | Law | *Governing Law and Disputes* | Czech law, courts at Spendee's seat (Prague). |
 
 The Privacy Policy adds nothing on automated access. It lists the data Spendee keeps
 (including registered devices and access tokens of the sign-in provider) and says account
-deletion is permanent and cannot be undone.
+deletion is permanent and cannot be undone. Under *Your rights* it gives, besides the in-app
+export, a right to a full export of personal data at any time on request to
+`hello@spendee.com`. The Terms themselves have no export clause.
 
 ### Risk assessment for this project
 
@@ -298,8 +300,8 @@ web app's shape.
   stops the CLI; it does not by itself harm the account.
 - **Impact if Spendee acts: high.** Suspension is possible at any time without notice;
   termination deletes the account and all its data, and deletion cannot be undone. Spendee
-  accepts no liability for lost data (cap USD 50). A paid subscription may be lost without a
-  refund.
+  may also remove or disable access to any user content for any reason. Spendee excludes
+  liability for lost data (cap USD 50). A paid subscription may be lost without a refund.
 - **Other risks**: a malformed write could corrupt data in the real account; the Terms put the
   whole risk on the user. Indemnification and credentials clauses are not a practical concern
   here: tokens stay on the owner's machine and are used only by the owner's tool.
@@ -308,11 +310,13 @@ web app's shape.
 happens. Acceptable only as the owner's informed choice, with these mitigations before and while
 connecting the real account (TREK-38):
 
-1. A full Spendee export as a backup before the first write, refreshed regularly (the Terms make
-   backups the user's job).
+1. A Spendee export as a backup before the first write, refreshed regularly (the Terms make
+   backups the user's job). If the in-app export turns out to be partial, request the full
+   personal-data export from `hello@spendee.com` (Privacy Policy, *Your rights*); it is the only
+   route to a complete backup, and termination would delete the account.
 2. Low volume: no bulk imports, no polling loops; read only what an entry session needs.
-3. Writes only in the web app's exact document shape (TREK-77 hardening), so the real apps never
-   see odd data.
+3. Writes only in the web app's exact document shape (ADR-0005, ledger client from TREK-69), so
+   the real apps never see odd data.
 4. Fail safe and stop on unexpected responses (schema change, `permission-denied`, App Check
    errors) instead of retrying.
 5. Do not disguise the client. If the risk becomes unacceptable, the clean options are asking
