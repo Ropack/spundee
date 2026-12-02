@@ -815,7 +815,6 @@ class _UsageException implements Exception {
   final String message;
 }
 
-/// Short usage text, also returned by `ledger help`.
 /// Browser console snippet that copies the Firebase refresh token of the
 /// signed-in Spendee web session to the clipboard (`copy` is a DevTools
 /// console helper, available only while the console evaluates the line, so
@@ -855,6 +854,7 @@ $googleTokenSnippet
     something else to clear the clipboard.
 Refresh token: ''';
 
+/// Short usage text, also returned by `ledger help`.
 const usage = '''
 ledger <command> [options] [--pretty]
   login [--email E]                 owner only: sign in, store refresh token
