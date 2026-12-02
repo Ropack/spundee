@@ -818,16 +818,23 @@ class _UsageException implements Exception {
 /// Short usage text, also returned by `ledger help`.
 /// Browser console snippet that copies the Firebase refresh token of the
 /// signed-in Spendee web session to the clipboard (`copy` is a DevTools
-/// console helper). It prints only the account email, never the token.
+/// console helper, available only while the console evaluates the line, so
+/// it is captured before the first `await`). If the captured helper fails,
+/// the token is kept in a page variable and the owner runs
+/// `copy(spendeeRefreshToken)` as a second command. It prints only the
+/// account email, never the token.
 const googleTokenSnippet =
-    '(async()=>{const d=await new Promise((r,j)=>{const q=indexedDB.open('
+    '(c=>(async()=>{const d=await new Promise((r,j)=>{const q=indexedDB.open('
     "'firebaseLocalStorageDb');q.onsuccess=()=>r(q.result);q.onerror=()=>"
     'j(q.error)});const a=await new Promise((r,j)=>{const q=d.transaction('
     "'firebaseLocalStorage').objectStore('firebaseLocalStorage').getAll();"
     'q.onsuccess=()=>r(q.result);q.onerror=()=>j(q.error)});const u=a.find('
     "x=>String(x.fbase_key).startsWith('firebase:authUser:'));if(!u){"
-    "console.log('Not signed in.');return}copy(u.value.stsTokenManager."
-    "refreshToken);console.log('Refresh token copied for '+u.value.email)})()";
+    "console.log('Not signed in.');return}const t=u.value.stsTokenManager."
+    'refreshToken;try{c(t)}catch(e){window.spendeeRefreshToken=t;console.log('
+    "'Signed in as '+u.value.email+'. Now run: copy(spendeeRefreshToken)');"
+    "return}console.log('Refresh token copied for '+u.value.email)})())"
+    '(copy)';
 
 /// Instructions shown (on stderr) by `login --google`.
 const googleLoginHelp =
@@ -837,7 +844,8 @@ replaces any login stored before.
  1. Open a private browser window and sign in at https://app.spendee.com
     with Google.
  2. Press F12, open the Console tab and run this snippet (it copies the
-    refresh token to the clipboard and prints only the account email):
+    refresh token to the clipboard and prints only the account email;
+    if it asks you to, run copy(spendeeRefreshToken) as well):
 
 $googleTokenSnippet
 

@@ -180,7 +180,9 @@ Instead the owner hands over the Firebase refresh token of a signed-in web sessi
 2. Open a **private** browser window and sign in at <https://app.spendee.com> with Google.
 3. Press F12, open the **Console** tab and run the snippet (Chrome may ask you to type
    `allow pasting` first). It copies `stsTokenManager.refreshToken` of the signed-in user to
-   the clipboard and prints only the account email.
+   the clipboard and prints only the account email. If it prints
+   `Now run: copy(spendeeRefreshToken)`, run that as a second command (the DevTools `copy`
+   helper does not always work after the snippet's asynchronous IndexedDB read).
    Without the snippet: **Application** tab, IndexedDB, `firebaseLocalStorageDb`,
    `firebaseLocalStorage`, entry `firebase:authUser:...`, value `stsTokenManager.refreshToken`.
 4. Close the private window **without signing out**, so the CLI's session is separate from your
