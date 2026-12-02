@@ -126,10 +126,12 @@ class SpendeeAuth {
       refreshed = await _refresh(token);
     } on LedgerException catch (e) {
       if (e.code != 'login_expired') rethrow;
+      // The length (never the token) helps to spot a truncated paste.
       throw LedgerException(
         'login_failed',
         'Firebase refused the pasted refresh token (expired, revoked or '
             'copied incompletely).',
+        details: {...?(e.details as Map?), 'pastedLength': token.length},
       );
     }
     var current = refreshed;
@@ -215,6 +217,7 @@ class SpendeeAuth {
         'login_expired',
         'The stored Spendee login is no longer valid. The owner runs '
             '`ledger login` again.',
+        details: {'firebaseError': _errorMessage(response.body)},
       );
     }
     final data = _check(response, 'token_refresh_failed');

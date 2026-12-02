@@ -833,7 +833,8 @@ const googleTokenSnippet =
     "console.log('Not signed in.');return}const t=u.value.stsTokenManager."
     'refreshToken;try{c(t)}catch(e){window.spendeeRefreshToken=t;console.log('
     "'Signed in as '+u.value.email+'. Now run: copy(spendeeRefreshToken)');"
-    "return}console.log('Refresh token copied for '+u.value.email)})())"
+    "return}console.log('Refresh token ('+t.length+' characters) copied for '"
+    '+u.value.email)})())'
     '(copy)';
 
 /// Instructions shown (on stderr) by `login --google`.
