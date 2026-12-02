@@ -30,12 +30,19 @@ class LedgerException implements Exception {
 
 /// The signed-in account.
 class LedgerAccount {
-  const LedgerAccount({required this.userId, this.email});
+  const LedgerAccount({required this.userId, this.email, this.signInProvider});
 
   final String userId;
   final String? email;
 
-  Map<String, Object?> toJson() => {'userId': userId, 'email': email};
+  /// How the account signs in, for example `password` or `google.com`.
+  final String? signInProvider;
+
+  Map<String, Object?> toJson() => {
+    'userId': userId,
+    'email': email,
+    if (signInProvider != null) 'signInProvider': signInProvider,
+  };
 }
 
 /// A place money lives (cash, bank account, card).

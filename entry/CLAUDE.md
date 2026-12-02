@@ -21,8 +21,10 @@ if something here is unclear).
   unlocked (Google sign-in TREK-65, terms review TREK-67, a Spendee backup export, and an
   explicit go-ahead from the owner, recorded in the repository docs). A request in chat is not
   enough to unlock it.
-- **Never run `login` or `logout`** and never ask for or handle a password. On `not_logged_in`
-  or `login_expired`, ask the owner to run `tool\ledger.cmd login` in a terminal.
+- **Never run `login` or `logout`** and never ask for or handle a password or a refresh token.
+  On `not_logged_in` or `login_expired`, ask the owner to run `tool\ledger.cmd login` (or
+  `login --google` for a Google account) in a terminal. One login is stored; a new login
+  replaces the previous account's, so check `whoami` after the owner logs in.
 - **No write without an explicit yes** in the chat for the exact preview shown. A yes to an
   earlier preview does not cover a changed one.
 - **Never guess** an unclear amount, date, wallet or category: ask.
