@@ -1,0 +1,8 @@
+{
+  "name": "projects/spendee-app/databases/(default)/documents/currencies/CZK",
+  "fields": {
+    "name": {"stringValue": "Czech Koruna"},
+    "usdExchangeRate": {"stringValue": "22.4"},
+    "decimalDigits": {"integerValue": "2"}
+  }
+}

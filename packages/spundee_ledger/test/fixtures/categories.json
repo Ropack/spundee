@@ -1,0 +1,32 @@
+{
+  "documents": [
+    {
+      "name": "projects/spendee-app/databases/(default)/documents/users/user-1/categories/cat-food",
+      "fields": {
+        "name": {"stringValue": "Jídlo a pití"},
+        "type": {"stringValue": "expense"},
+        "color": {"stringValue": "#FFA801"},
+        "image": {"integerValue": "2"},
+        "state": {"stringValue": "active"}
+      }
+    },
+    {
+      "name": "projects/spendee-app/databases/(default)/documents/users/user-1/categories/cat-salary",
+      "fields": {
+        "name": {"stringValue": "Salary"},
+        "type": {"stringValue": "income"},
+        "color": {"stringValue": "#2ECC71"},
+        "image": {"integerValue": "40"},
+        "state": {"stringValue": "active"}
+      }
+    },
+    {
+      "name": "projects/spendee-app/databases/(default)/documents/users/user-1/categories/cat-old",
+      "fields": {
+        "name": {"stringValue": "Old"},
+        "type": {"stringValue": "expense"},
+        "state": {"stringValue": "deleted"}
+      }
+    }
+  ]
+}

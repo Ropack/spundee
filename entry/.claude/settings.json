@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "claudeMdExcludes": [
+    "**/!(entry|.claude)/CLAUDE.md",
+    "**/!(entry|.claude)/CLAUDE.local.md"
+  ],
+  "skillOverrides": {
+    "orchestrate": "off",
+    "task-start": "off",
+    "task-finish": "off",
+    "verify-app": "off"
+  },
+  "autoMemoryEnabled": false,
+  "permissions": {
+    "allow": [
+      "PowerShell(..\\tool\\ledger.cmd wallets:*)",
+      "PowerShell(..\\tool\\ledger.cmd categories:*)",
+      "PowerShell(..\\tool\\ledger.cmd list:*)",
+      "PowerShell(..\\tool\\ledger.cmd batches:*)",
+      "PowerShell(..\\tool\\ledger.cmd whoami:*)",
+      "PowerShell(..\\tool\\ledger.cmd record list:*)",
+      "PowerShell(..\\tool\\ledger.cmd record show:*)",
+      "Bash(../tool/ledger.cmd wallets:*)",
+      "Bash(../tool/ledger.cmd categories:*)",
+      "Bash(../tool/ledger.cmd list:*)",
+      "Bash(../tool/ledger.cmd batches:*)",
+      "Bash(../tool/ledger.cmd whoami:*)",
+      "Bash(../tool/ledger.cmd record list:*)",
+      "Bash(../tool/ledger.cmd record show:*)"
+    ],
+    "ask": [
+      "PowerShell(..\\tool\\ledger.cmd create:*)",
+      "PowerShell(..\\tool\\ledger.cmd delete:*)",
+      "PowerShell(..\\tool\\ledger.cmd undo-batch:*)",
+      "Bash(../tool/ledger.cmd create:*)",
+      "Bash(../tool/ledger.cmd delete:*)",
+      "Bash(../tool/ledger.cmd undo-batch:*)"
+    ],
+    "deny": [
+      "PowerShell(..\\tool\\ledger.cmd login:*)",
+      "PowerShell(..\\tool\\ledger.cmd logout:*)",
+      "Bash(../tool/ledger.cmd login:*)",
+      "Bash(../tool/ledger.cmd logout:*)"
+    ]
+  }
+}
