@@ -1,0 +1,30 @@
+{
+  "documents": [
+    {
+      "name": "projects/spendee-app/databases/(default)/documents/users/user-1/wallets/wallet-cash",
+      "fields": {
+        "name": {"stringValue": "Hotovost"},
+        "currency": {"stringValue": "CZK"},
+        "type": {"stringValue": "cash"},
+        "status": {"stringValue": "active"},
+        "startingBalance": {"stringValue": "0"},
+        "path": {"mapValue": {"fields": {"user": {"stringValue": "user-1"}, "wallet": {"stringValue": "wallet-cash"}}}},
+        "modelVersion": {"integerValue": "1"},
+        "updatedAt": {"timestampValue": "2026-11-30T16:00:00.123456Z"}
+      },
+      "createTime": "2026-11-30T16:00:00.123456Z",
+      "updateTime": "2026-11-30T16:00:00.123456Z"
+    },
+    {
+      "name": "projects/spendee-app/databases/(default)/documents/users/user-1/wallets/wallet-bank",
+      "fields": {
+        "name": {"stringValue": "Bank"},
+        "currency": {"stringValue": "CZK"},
+        "type": {"stringValue": "bank"},
+        "status": {"stringValue": "active"}
+      },
+      "createTime": "2026-11-30T16:00:00.123456Z",
+      "updateTime": "2026-11-30T16:00:00.123456Z"
+    }
+  ]
+}

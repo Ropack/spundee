@@ -43,7 +43,15 @@ lib/
       domain/          # models, repository interfaces, pure logic
       presentation/    # widgets, screens, Riverpod providers/controllers
 test/                  # mirrors lib/
+packages/              # pure-Dart packages (no Flutter), part of the pub workspace
+  spundee_ledger/      # ledger adapter, Spendee client, `ledger` CLI (ADR-0006, ADR-0009)
+  spundee_records/     # entry record store: payment sources, attachments (ADR-0011)
+tool/                  # scripts; tool/ledger.cmd runs the ledger CLI
 ```
+
+Pure-Dart packages under `packages/` are members of the pub workspace declared in the root
+`pubspec.yaml`, so `flutter pub get` resolves them together with the app. Their tests run with
+`dart test` in the package folder (also in CI).
 
 ## Sync-ready data model
 
@@ -69,6 +77,22 @@ membership. The full model is designed in TREK-16.
 - **Transfer** — movement between two wallets (not income/expense).
 - **Budget** — limit per period for a set of categories.
 - **Recurring rule** — template generating future transactions.
+
+## AI-assisted entry
+
+Voice and photo entry runs in a Claude chat, not in the app
+([ADR-0006](decisions/0006-claude-chat-as-entry-engine.md)). Claude uses a skill and a small
+ledger CLI (Spendee first, Spundee later, behind a ledger adapter). Entry sessions work in the
+isolated `entry/` folder, which holds only entry instructions and skills, no app context
+([entry workspace](entry-workspace.md)).
+
+Every transaction entered this way is also recorded in a local **entry record store**
+([ADR-0011](decisions/0011-entry-record-store.md)): a SQLite file plus an attachment folder under
+`%APPDATA%\spundee\records`, written by the ledger CLI in the same flow as the Spendee batch. It
+keeps what Spendee cannot hold: the real payment source (bank account, card, cash; joint account
+or not), receipt photos and the Spendee and batch ids. It uses the sync-ready columns described above, moves
+to the hosted backend later (TREK-92) and is imported into Spundee when Spundee becomes the
+ledger (TREK-72). It never lives in the repository.
 
 ## Testing
 

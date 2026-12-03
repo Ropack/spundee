@@ -39,4 +39,10 @@ Not needed for local implementation details that are easy to change and affect o
 | [0002](0002-product-scope.md) | Product scope after the owner brainstorm | Accepted |
 | [0003](0003-role-based-sessions-and-review.md) | Role-based sessions with independent review | Accepted |
 | [0004](0004-pin-flutter-version.md) | Pin the Flutter version and upgrade it explicitly | Accepted |
+| [0005](0005-spendee-integration-via-firestore.md) | Integrate with Spendee through its Firestore backend | Accepted |
+| [0006](0006-claude-chat-as-entry-engine.md) | Claude chat as the engine for voice and photo entry | Accepted |
 | [0007](0007-merge-approved-prs-automatically.md) | Merge approved PRs automatically when nothing needs the owner | Accepted |
+| [0009](0009-ledger-batch-journal.md) | Record ledger batches in a local journal, not in Spendee | Accepted |
+| [0010](0010-google-sign-in-by-refresh-token-handover.md) | Google sign-in by handing over a web session's refresh token | Accepted |
+| [0011](0011-entry-record-store.md) | Local entry record store for transactions entered through Claude | Accepted |
+| [0012](0012-entry-account-mode.md) | Explicit account mode for the entry workspace | Accepted |

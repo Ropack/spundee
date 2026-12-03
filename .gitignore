@@ -54,3 +54,19 @@ app.*.map.json
 .claude/worktrees/
 .claude/settings.local.json
 
+
+# Spendee proof-of-concept output (test account data)
+tool/spendee/out/
+
+# Ledger CLI build output (tool/ledger.cmd)
+packages/spundee_ledger/build/
+# Record store check builds (packages/spundee_records/README.md)
+packages/spundee_records/build/
+
+# Entry workspace local state (TREK-73)
+entry/.tmp/
+entry/.claude/settings.local.json
+entry/CLAUDE.local.md
+
+# Owner's private notes (payment sources and similar); never commit
+/_private/

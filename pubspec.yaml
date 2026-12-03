@@ -24,6 +24,11 @@ environment:
   # refuses other versions. Upgrade policy: docs/decisions/0004-pin-flutter-version.md
   flutter: 3.50.1
 
+# Pure-Dart packages in this repository, resolved together with the app.
+workspace:
+  - packages/spundee_ledger
+  - packages/spundee_records
+
 # Dependencies specify other packages that your package needs in order to work.
 # To automatically upgrade your package dependencies to the latest versions
 # consider running `flutter pub upgrade --major-versions`. Alternatively,
