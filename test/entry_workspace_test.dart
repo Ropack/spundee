@@ -112,6 +112,63 @@ void main() {
     );
   });
 
+  test('account preferences stay local, the template generic (ADR-0015)', () {
+    expect(
+      File('entry/mapping.md').existsSync(),
+      isFalse,
+      reason: 'Hints moved to the gitignored entry/preferences.md',
+    );
+    final ignored = Process.runSync('git', [
+      'check-ignore',
+      '-q',
+      'entry/preferences.md',
+    ]);
+    expect(
+      ignored.exitCode,
+      0,
+      reason: 'entry/preferences.md must stay gitignored',
+    );
+
+    // Every wallet or category cell of the template is a <placeholder>, so
+    // no account's names end up in the public repository.
+    final template = File('entry/preferences.example.md')
+        .readAsStringSync()
+        .replaceAll('\r\n', '\n');
+    final rows = template
+        .split('\n')
+        .where((line) => line.startsWith('|') && !line.startsWith('|---'))
+        .map((line) => line.split('|').map((cell) => cell.trim()).toList())
+        .where((cells) => cells.length >= 3)
+        .toList();
+    expect(rows, isNotEmpty);
+    for (final cells in rows) {
+      final value = cells[2];
+      if (value == 'Wallet' || value == 'Category') continue;
+      expect(
+        value,
+        startsWith('`<'),
+        reason: 'Use a <placeholder> in preferences.example.md: $cells',
+      );
+    }
+  });
+
+  test('committed entry/ files contain no real email addresses', () {
+    final tracked = Process.runSync('git', ['ls-files', 'entry']);
+    expect(tracked.exitCode, 0);
+    final email = RegExp(r'[\w.+-]+@[\w-]+\.[\w.]+');
+    for (final path in (tracked.stdout as String).split('\n')) {
+      if (path.trim().isEmpty || !File(path.trim()).existsSync()) continue;
+      final text = File(path.trim()).readAsStringSync();
+      for (final match in email.allMatches(text)) {
+        expect(
+          match.group(0),
+          endsWith('@example.com'),
+          reason: '$path must not contain account emails',
+        );
+      }
+    }
+  });
+
   test('entry/ has its own CLAUDE.md and the spendee-entry skill', () {
     expect(File('entry/CLAUDE.md').existsSync(), isTrue);
     final skill = File('entry/.claude/skills/spendee-entry/SKILL.md');

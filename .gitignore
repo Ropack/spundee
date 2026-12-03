@@ -70,3 +70,6 @@ entry/CLAUDE.local.md
 
 # Owner's private notes (payment sources and similar); never commit
 /_private/
+
+# Entry preferences of one Spendee account (TREK-95, ADR-0015)
+entry/preferences.md
