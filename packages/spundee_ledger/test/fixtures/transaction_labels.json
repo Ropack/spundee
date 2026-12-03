@@ -1,0 +1,41 @@
+{
+  "documents": [
+    {
+      "name": "projects/spendee-app/databases/(default)/documents/users/user-1/wallets/wallet-cash/transactions/TX/transactionLabels/link-TX",
+      "fields": {
+        "label": {
+          "stringValue": "label-trip"
+        },
+        "author": {
+          "stringValue": "user-1"
+        },
+        "path": {
+          "mapValue": {
+            "fields": {
+              "user": {
+                "stringValue": "user-1"
+              },
+              "wallet": {
+                "stringValue": "wallet-cash"
+              },
+              "transaction": {
+                "stringValue": "TX"
+              },
+              "transactionLabel": {
+                "stringValue": "link-TX"
+              }
+            }
+          }
+        },
+        "modelVersion": {
+          "integerValue": "1"
+        },
+        "createdAt": {
+          "timestampValue": "2026-11-30T16:23:14.512Z"
+        }
+      },
+      "createTime": "2026-11-30T16:23:14.512000Z",
+      "updateTime": "2026-11-30T16:23:14.512000Z"
+    }
+  ]
+}

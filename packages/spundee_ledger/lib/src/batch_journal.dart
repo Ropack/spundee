@@ -41,6 +41,7 @@ class BatchRecord {
     required this.createdAt,
     required this.userId,
     required this.transactions,
+    this.newLabels = const [],
     this.status = BatchStatus.pending,
     this.undoneAt,
   });
@@ -52,6 +53,10 @@ class BatchRecord {
     transactions: [
       for (final t in json['transactions']! as List<Object?>)
         (t! as Map).cast<String, Object?>(),
+    ],
+    newLabels: [
+      for (final l in json['newLabels'] as List<Object?>? ?? const [])
+        l! as String,
     ],
     status: BatchStatus.values.byName(
       json['status'] as String? ?? BatchStatus.committed.name,
@@ -70,6 +75,10 @@ class BatchRecord {
   /// The transactions as the CLI printed them (with `id` and `wallet`).
   final List<Map<String, Object?>> transactions;
 
+  /// Names of the labels the batch created. `undo-batch` keeps them: other
+  /// transactions may use them by then.
+  final List<String> newLabels;
+
   BatchStatus status;
 
   /// When `undo-batch` first deleted the batch, `null` while it is in place.
@@ -87,6 +96,7 @@ class BatchRecord {
     'status': status.name,
     'undoneAt': ?undoneAt?.toUtc().toIso8601String(),
     'transactions': transactions,
+    if (newLabels.isNotEmpty) 'newLabels': newLabels,
   };
 }
 

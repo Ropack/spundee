@@ -64,6 +64,14 @@ void main() {
       );
       expect(rules('deny'), contains('Bash(../tool/ledger.cmd $command:*)'));
     }
+    // Read-only commands the skill runs at the start of every session.
+    for (final command in ['wallets', 'categories', 'labels']) {
+      expect(
+        rules('allow'),
+        contains('PowerShell(..\\tool\\ledger.cmd $command:*)'),
+      );
+      expect(rules('allow'), contains('Bash(../tool/ledger.cmd $command:*)'));
+    }
     for (final rule in rules('allow').cast<String>()) {
       for (final command in [
         'create',
@@ -129,7 +137,7 @@ void main() {
       reason: 'entry/preferences.md must stay gitignored',
     );
 
-    // Every wallet or category cell of the template is a <placeholder>, so
+    // Every wallet, category or label cell of the template is a <placeholder>, so
     // no account's names end up in the public repository.
     final template = File('entry/preferences.example.md')
         .readAsStringSync()
@@ -143,7 +151,9 @@ void main() {
     expect(rows, isNotEmpty);
     for (final cells in rows) {
       final value = cells[2];
-      if (value == 'Wallet' || value == 'Category') continue;
+      if (value == 'Wallet' || value == 'Category' || value == 'Labels') {
+        continue;
+      }
       expect(
         value,
         startsWith('`<'),

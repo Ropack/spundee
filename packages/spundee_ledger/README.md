@@ -57,12 +57,13 @@ given by **id or by name** (case-insensitive, must be unique; only active catego
 | `whoami` | `account: {userId, email, signInProvider}`, `tokenStore`. `signInProvider` is `password` or `google.com`. |
 | `wallets` | `wallets: [{id, name, currency, type, status, writable}]` |
 | `categories [--all]` | `categories: [{id, name, type: expense\|income, state, color, image}]`; active only unless `--all` |
+| `labels` | `labels: [{id, name}]`, sorted by name. Spendee calls tags labels. |
 | `list --from D --to D [--wallet W]` | `transactions: [Transaction]`, both days inclusive, sorted by time |
 | `list --batch B` | Current state of a created batch: `status`, `undoneAt` (if undone), `transactions` that still exist, `missing` refs |
 | `batches [--limit N]` | Recent batches from the journal (default 20, newest first), each with `status` |
-| `create --file F [--wallet W] [--batch B] [--dry-run]` | `batch`, `transactions: [Transaction]` |
-| `delete --wallet W --id T [--id T2 ...] [--dry-run]` | `deleted: [{wallet, id}]`; all ids must exist and be safe to delete |
-| `undo-batch --batch B [--dry-run]` | `deleted: [Transaction]`, `alreadyGone: [{wallet, id}]` |
+| `create --file F [--wallet W] [--batch B] [--new-label L ...] [--dry-run]` | `batch`, `transactions: [Transaction]`, `newLabels: [name]` (only when labels are created), see [Labels](#labels) |
+| `delete --wallet W --id T [--id T2 ...] [--dry-run]` | `deleted: [{wallet, id}]`; all ids must exist and be safe to delete. Label links go too. |
+| `undo-batch --batch B [--dry-run]` | `deleted: [Transaction]`, `alreadyGone: [{wallet, id}]`. Label links go too; labels stay. |
 | `record list --from D --to D [filters]` | Entry records in a date range, see [Entry records](#entry-records) |
 | `record list --batch B [filters]` | Entry records of one batch |
 | `record show --id R`, `record show --transaction T` | `record: Record` with `attachments` |
@@ -81,6 +82,7 @@ given by **id or by name** (case-insensitive, must be unique; only active catego
 
 `amount` is a decimal string in the wallet currency, negative for expenses. `type` is `regular`
 or `transfer` (transfers have no category). `note` is left out when empty. Dry runs have no `id`.
+`create` adds `labels: [name]` to transactions that have labels (`list` does not read labels).
 
 ### create input
 
@@ -104,13 +106,32 @@ or a JSON array of transactions, or a single transaction object. Fields per tran
 | `time` | no | `HH:mm`; default `12:00` |
 | `note` | no | Text; leading/trailing spaces are trimmed |
 | `wallet` | no* | Wallet id or name; *required unless given at the top level or with `--wallet` |
+| `labels` | no | Array of label ids or names, see [Labels](#labels) |
 
 Unknown fields are an error (Spendee has no payee field; put the payee in `note`). All items are
 validated first (including the wallet currency's exchange rate, also in a dry run); if any is
 invalid, nothing is written and `error.details` lists `[{index, code, message}]` for every
 invalid item. A valid batch is written in **one atomic
 commit** (at most 400 transactions). Bank wallets (`writable: false`) are refused. Foreign
-currency amounts, transfers, labels and recurring transactions are not supported yet.
+currency amounts, transfers and recurring transactions are not supported yet.
+
+### Labels
+
+Spendee calls tags **labels**. A label reference in `labels` is a label id, the exact label name,
+or a case-insensitive name that matches only one label; otherwise `ambiguous_label` (use the
+id) or `unknown_label`. A transaction gets each label once.
+
+An unknown name becomes a **new label** only when it is also given with `--new-label L`
+(repeatable; matched case-insensitively, spaces trimmed). Entry sessions pass it only after the
+owner said yes to that new label
+([ADR-0016](../../docs/decisions/0016-labels-in-entry.md)). A `--new-label` that names an
+existing label uses that label; one that no transaction uses is not created. The result and the
+journal record list the created labels in `newLabels`.
+
+New labels, transactions and their label links are written in the same commit, like the web
+app (at most 500 writes in all, otherwise `batch_too_large`). `delete` and `undo-batch` delete
+the transactions' label links in the same commit as the transactions; they never delete a
+label, also not one the batch created.
 
 ### Batches
 
@@ -267,6 +288,7 @@ transfer would orphan the other side, and an unknown shape means Spendee changed
 `file_read_failed`, `invalid_json`, `invalid_input`, `unknown_field`, `missing_field`, `invalid_amount`,
 `invalid_date`, `invalid_time`, `invalid_range`, `invalid_batch`, `batch_exists`,
 `unknown_wallet`, `ambiguous_wallet`, `unknown_category`, `ambiguous_category`,
+`unknown_label`, `ambiguous_label`, `invalid_label`,
 `wallet_read_only`, `not_found`, `unsafe_delete`, `unknown_batch`, `wrong_account`,
 `journal_write_failed`, `journal_corrupt`, `batch_too_large`,
 `unknown_currency`, `invalid_decimal`, `read_failed`, `query_failed`, `write_failed`

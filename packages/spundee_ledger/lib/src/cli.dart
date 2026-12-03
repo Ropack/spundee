@@ -116,6 +116,7 @@ class LedgerCli {
         'whoami' => _whoami(args),
         'wallets' => _wallets(args),
         'categories' => _categories(args),
+        'labels' => _labels(args),
         'list' => _list(args),
         'create' => _create(args),
         'delete' => _delete(args),
@@ -268,6 +269,16 @@ class LedgerCli {
     };
   }
 
+  Future<Map<String, Object?>> _labels(List<String> args) async {
+    _noRest(ArgParser().parse(args));
+    final ledger = await backend.open();
+    final labels = await ledger.labels()
+      ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    return {
+      'labels': [for (final l in labels) l.toJson()],
+    };
+  }
+
   Future<Map<String, Object?>> _list(List<String> args) async {
     final r =
         (ArgParser()
@@ -339,6 +350,7 @@ class LedgerCli {
               ..addOption('file')
               ..addOption('wallet')
               ..addOption('batch')
+              ..addMultiOption('new-label')
               ..addFlag('dry-run', negatable: false))
             .parse(args);
     _noRest(r);
@@ -369,29 +381,44 @@ class LedgerCli {
       );
     }
     final dryRun = r.flag('dry-run');
+    final newLabelNames = r.multiOption('new-label');
+    final labels = _Labels(
+      newLabelNames.isNotEmpty || _mentionsLabels(input)
+          ? await ledger.labels()
+          : const [],
+      newLabelNames,
+      ledger.newId,
+    );
     final items = _parseCreateInput(
       input,
       view,
-      ledger.newTransactionId,
+      labels,
+      ledger.newId,
       defaultWallet: r.option('wallet'),
     );
-    await ledger.check(items);
+    final newLabels = labels.created;
+    await ledger.check(items, newLabels: newLabels);
     final rendered = [
       for (final t in items)
-        view.transaction(
-          LedgerTransaction(
-            id: t.id,
-            walletId: t.walletId,
-            type: 'regular',
-            categoryId: t.categoryId,
-            amount: formatMinor(t.amountMinor),
-            madeAt: t.madeAt,
-            timezoneOffsetSeconds: t.timezoneOffsetSeconds,
-            note: t.note,
+        {
+          ...view.transaction(
+            LedgerTransaction(
+              id: t.id,
+              walletId: t.walletId,
+              type: 'regular',
+              categoryId: t.categoryId,
+              amount: formatMinor(t.amountMinor),
+              madeAt: t.madeAt,
+              timezoneOffsetSeconds: t.timezoneOffsetSeconds,
+              note: t.note,
+            ),
+            includeId: !dryRun,
           ),
-          includeId: !dryRun,
-        ),
+          if (t.labelIds.isNotEmpty)
+            'labels': [for (final id in t.labelIds) labels.nameOf(id)],
+        },
     ];
+    final renderedNewLabels = [for (final l in newLabels) l.name];
     if (!dryRun) {
       // Journal first (pending), so a write with an unknown outcome can
       // still be checked and undone; ids are generated on the client.
@@ -400,10 +427,11 @@ class LedgerCli {
         createdAt: _clock().toUtc(),
         userId: (await ledger.account()).userId,
         transactions: rendered,
+        newLabels: renderedNewLabels,
       );
       await journal.save(record);
       try {
-        await ledger.create(items);
+        await ledger.create(items, newLabels: newLabels);
       } on LedgerException catch (e) {
         if (e.code == 'write_unknown') {
           throw LedgerException(
@@ -430,6 +458,7 @@ class LedgerCli {
       'batch': batch,
       'count': rendered.length,
       'transactions': rendered,
+      if (renderedNewLabels.isNotEmpty) 'newLabels': renderedNewLabels,
     };
   }
 
@@ -576,9 +605,20 @@ class LedgerCli {
     }
   }
 
+  /// Whether any transaction of the create input has a `labels` field.
+  static bool _mentionsLabels(Object? input) {
+    final items = input is Map && input['transactions'] is List
+        ? input['transactions'] as List
+        : input is List
+        ? input
+        : [input];
+    return items.any((i) => i is Map && i.containsKey('labels'));
+  }
+
   List<NewTransaction> _parseCreateInput(
     Object? input,
     _View view,
+    _Labels labels,
     String Function() newId, {
     String? defaultWallet,
   }) {
@@ -613,7 +653,7 @@ class LedgerCli {
     final errors = <Map<String, Object?>>[];
     for (var i = 0; i < list.length; i++) {
       try {
-        result.add(_parseOne(list[i], view, walletRef, newId));
+        result.add(_parseOne(list[i], view, labels, walletRef, newId));
       } on LedgerException catch (e) {
         errors.add({'index': i, ...e.toJson()});
       }
@@ -632,6 +672,7 @@ class LedgerCli {
   NewTransaction _parseOne(
     Object? item,
     _View view,
+    _Labels labels,
     Object? defaultWallet,
     String Function() newId,
   ) {
@@ -645,6 +686,7 @@ class LedgerCli {
       'date',
       'time',
       'note',
+      'labels',
     }, 'transaction');
     final walletRef = item['wallet'] ?? defaultWallet;
     if (walletRef is! String) {
@@ -698,6 +740,16 @@ class LedgerCli {
     if (note != null && note is! String) {
       throw LedgerException('invalid_input', '"note" must be a string.');
     }
+    final labelRefs = item['labels'] ?? const <Object?>[];
+    if (labelRefs is! List || labelRefs.any((l) => l is! String)) {
+      throw LedgerException(
+        'invalid_input',
+        '"labels" must be an array of label ids or names.',
+      );
+    }
+    final labelIds = {
+      for (final ref in labelRefs.cast<String>()) labels.resolve(ref),
+    }.toList();
     return NewTransaction(
       id: newId(),
       walletId: wallet.id,
@@ -706,6 +758,7 @@ class LedgerCli {
       madeAt: madeAt,
       timezoneOffsetSeconds: pragueOffsetSeconds(madeAt),
       note: (note as String?)?.trim(),
+      labelIds: labelIds,
     );
   }
 
@@ -840,6 +893,68 @@ class _View {
   }
 }
 
+/// Resolves label references of the create input. A reference is a label
+/// id or name (exact, then case-insensitive). An unknown name becomes a new
+/// label only if it was named with `--new-label` (after the owner's explicit
+/// yes, ADR-0016); new labels are created only when a transaction uses them.
+class _Labels {
+  _Labels(this.existing, List<String> newNames, this._newId)
+    : _allowedNew = {
+        for (final n in newNames)
+          if (n.trim().isNotEmpty) n.trim().toLowerCase(): n.trim(),
+      } {
+    if (newNames.any((n) => n.trim().isEmpty)) {
+      throw LedgerException('invalid_label', '--new-label must not be empty.');
+    }
+  }
+
+  final List<LedgerLabel> existing;
+  final Map<String, String> _allowedNew;
+  final String Function() _newId;
+  final _created = <String, NewLabel>{};
+
+  /// The labels to create, in the order the input first used them.
+  List<NewLabel> get created => _created.values.toList();
+
+  String nameOf(String id) =>
+      existing.where((l) => l.id == id).firstOrNull?.name ??
+      _created.values.firstWhere((l) => l.id == id).name;
+
+  /// The id of the label [ref] names, creating a planned new label if
+  /// allowed.
+  String resolve(String ref) {
+    final byId = existing.where((l) => l.id == ref).toList();
+    if (byId.length == 1) return byId.single.id;
+    final text = ref.trim();
+    if (text.isEmpty) {
+      throw LedgerException('invalid_label', 'A label must not be empty.');
+    }
+    final exact = existing.where((l) => l.name.trim() == text).toList();
+    if (exact.length == 1) return exact.single.id;
+    final key = text.toLowerCase();
+    final similar = exact.isNotEmpty
+        ? exact
+        : existing.where((l) => l.name.trim().toLowerCase() == key).toList();
+    if (similar.length == 1) return similar.single.id;
+    if (similar.length > 1) {
+      throw LedgerException(
+        'ambiguous_label',
+        'More than one label is named "$ref"; use the id.',
+        details: [for (final l in similar) l.id],
+      );
+    }
+    if (_allowedNew[key] case final name?) {
+      return (_created[key] ??= NewLabel(id: _newId(), name: name)).id;
+    }
+    throw LedgerException(
+      'unknown_label',
+      'No label with id or name "$ref". Use an existing label, or create it '
+          'with --new-label after the owner said yes.',
+      details: ref,
+    );
+  }
+}
+
 class _UsageException implements Exception {
   _UsageException(this.message);
   final String message;
@@ -894,11 +1009,13 @@ ledger <command> [options] [--pretty]
   whoami                            show the signed-in account
   wallets                           list wallets
   categories [--all]                list active (or all) categories
+  labels                            list labels (tags)
   list --from D --to D [--wallet W] transactions in a date range (inclusive)
   list --batch B                    current state of one created batch
   batches [--limit N]               recently created batches (local journal)
-  create --file F|- [--wallet W] [--batch B] [--dry-run]
-                                    create transactions from JSON
+  create --file F|- [--wallet W] [--batch B] [--new-label L ...]
+         [--dry-run]                create transactions from JSON; L is a
+                                    new label the input may use
   delete --wallet W --id T [--id T2 ...] [--dry-run]
   undo-batch --batch B [--dry-run]  delete the transactions of a batch
   record list --from D --to D | --batch B [--source S] [--joint]

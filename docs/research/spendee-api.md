@@ -187,8 +187,17 @@ Observed document of a transaction created in the web app:
   `endDate` instead of `madeAt`.
 - Transfers: `type: "transfer"` with `linkedTransactionPath` (path of the other side) and
   `targetWallet`; no category.
-- Labels: label `users/{u}/labels/{id}` = `{text, path{user, label}}`; link document
-  `.../transactions/{t}/transactionLabels/{id}` = `{author, label: <labelId>, path{...}, createdAt}`.
+- Labels (tags): label `users/{u}/labels/{labelId}` =
+  `{text, path{user, label}, modelVersion: 1, updatedAt}`. Link document
+  `.../transactions/{t}/transactionLabels/{linkId}` =
+  `{label: <labelId>, author: <userUuid>, path{user, wallet, transaction, transactionLabel},
+  modelVersion: 1, createdAt}` (timestamp, no `updatedAt`). The link id is its own UUID, not the
+  label id. The transaction document itself has no label field. Label texts are not unique:
+  two labels can differ only in letter case. Verified on 2026-12-03 (TREK-98) by reading labels
+  and labelled transactions made by the Spendee apps (read only, no write).
+- Firestore does not delete subcollections with their parent: deleting a labelled transaction
+  must delete its `transactionLabels` documents too, or they stay behind. The ledger CLI does
+  this in the same commit. Whether the web app does the same was not checked.
 - **Split transactions**: no split concept found in the client code. A split in Spundee will
   have to map to several Spendee transactions (decide in TREK-35).
 - The web app writes a transaction and its labels in one Firestore batch (`commit`).
@@ -363,10 +372,12 @@ create, read back); the created transaction was visible in the web app.
 
 TREK-69 turned this into a Dart client and the `ledger` CLI
 ([`packages/spundee_ledger`](../../packages/spundee_ledger/README.md)), used by Claude chat
-entry sessions (ADR-0006). It reads wallets, categories and transactions (`runQuery` on
-`madeAt` per wallet), creates transactions in one commit and deletes them.
+entry sessions (ADR-0006). It reads wallets, categories, labels and transactions (`runQuery` on
+`madeAt` per wallet), creates transactions with their labels in one commit and deletes them
+with their label links. The first REST write of labels (`create` with labels) is checked by the
+owner in the web app (TREK-98).
 
 ## Open points (follow-up tasks)
 
-- Update, the content of `deletedDocuments`, transfers, labels, recurring templates, incremental query on `updatedAt` and paging over a large history: TREK-66.
+- Update, the content of `deletedDocuments`, transfers, recurring templates, incremental query on `updatedAt` and paging over a large history: TREK-66.
 - Terms of service review: done in TREK-67, see [Terms of Use review](#terms-of-use-review).

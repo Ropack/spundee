@@ -116,6 +116,27 @@ class LedgerCategory {
   };
 }
 
+/// A label (tag) that transactions can carry. Spendee calls tags labels.
+class LedgerLabel {
+  const LedgerLabel({required this.id, required this.name});
+
+  final String id;
+
+  /// The label text as shown in the app.
+  final String name;
+
+  Map<String, Object?> toJson() => {'id': id, 'name': name};
+}
+
+/// A label to create together with the transactions that use it.
+class NewLabel {
+  const NewLabel({required this.id, required this.name});
+
+  /// Client-generated id (see [LedgerAdapter.newId]).
+  final String id;
+  final String name;
+}
+
 /// Identifies one transaction.
 class TransactionRef {
   const TransactionRef({required this.walletId, required this.id});
@@ -179,9 +200,10 @@ class NewTransaction {
     required this.madeAt,
     required this.timezoneOffsetSeconds,
     this.note,
+    this.labelIds = const [],
   });
 
-  /// Client-generated id (see [LedgerAdapter.newTransactionId]), known
+  /// Client-generated id (see [LedgerAdapter.newId]), known
   /// before the write so the batch journal can record it first.
   final String id;
   final String walletId;
@@ -195,6 +217,10 @@ class NewTransaction {
   final DateTime madeAt;
   final int timezoneOffsetSeconds;
   final String? note;
+
+  /// Ids of the labels to attach: existing labels, or labels created in the
+  /// same call (see [LedgerAdapter.create]).
+  final List<String> labelIds;
 }
 
 /// A ledger backend (Spendee today, Spundee later).
@@ -208,6 +234,9 @@ abstract interface class LedgerAdapter {
   /// All categories of the account, including inactive ones.
   Future<List<LedgerCategory>> categories();
 
+  /// All labels of the account.
+  Future<List<LedgerLabel>> labels();
+
   /// Transactions with `from <= madeAt < to` (UTC), in one wallet or in all
   /// wallets, ordered by `madeAt`.
   Future<List<LedgerTransaction>> transactions({
@@ -219,20 +248,30 @@ abstract interface class LedgerAdapter {
   /// The transactions of [refs] that still exist, in the order of [refs].
   Future<List<LedgerTransaction>> find(List<TransactionRef> refs);
 
-  /// A new transaction id for [NewTransaction.id].
-  String newTransactionId();
+  /// A new client-generated document id, for [NewTransaction.id] and
+  /// [NewLabel.id].
+  String newId();
 
-  /// Checks that [transactions] can be created (wallets writable, exchange
-  /// rates available) without writing anything.
-  Future<void> check(List<NewTransaction> transactions);
+  /// Checks that [transactions] (and [newLabels]) can be created (wallets
+  /// writable, exchange rates available, batch size) without writing
+  /// anything.
+  Future<void> check(
+    List<NewTransaction> transactions, {
+    List<NewLabel> newLabels = const [],
+  });
 
-  /// Creates all [transactions] atomically and returns them.
+  /// Creates all [newLabels] and [transactions], with the links to their
+  /// labels, atomically and returns the transactions.
   ///
   /// Throws a [LedgerException] with code `write_unknown` when the outcome is
   /// unknown (network error or server error during the write): the
   /// transactions may or may not exist.
-  Future<List<LedgerTransaction>> create(List<NewTransaction> transactions);
+  Future<List<LedgerTransaction>> create(
+    List<NewTransaction> transactions, {
+    List<NewLabel> newLabels = const [],
+  });
 
-  /// Deletes all [refs] atomically. Fails if any of them does not exist.
+  /// Deletes all [refs], with the links to their labels, atomically. Fails
+  /// if any of them does not exist. Labels themselves are kept.
   Future<void> delete(List<TransactionRef> refs);
 }

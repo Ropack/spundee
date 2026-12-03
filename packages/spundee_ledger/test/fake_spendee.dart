@@ -42,6 +42,10 @@ class FakeSpendee {
   /// Field overrides per transaction id for `:batchGet` answers.
   final overrides = <String, Map<String, Object?>>{};
 
+  /// Transaction ids (in wallet-cash) that have one label link
+  /// (`test/fixtures/transaction_labels.json`).
+  final labelled = <String>{};
+
   /// HTTP status of `:commit` answers.
   int commitStatus = 200;
 
@@ -127,6 +131,14 @@ class FakeSpendee {
       }
       if (path.endsWith('/users/user-1/categories')) {
         return json(fixture('categories.json'));
+      }
+      if (path.endsWith('/users/user-1/labels')) {
+        return json(fixture('labels.json'));
+      }
+      if (path.endsWith('/transactionLabels')) {
+        final tx = path.split('/').reversed.elementAt(1);
+        if (!labelled.contains(tx)) return json('{}');
+        return json(fixture('transaction_labels.json').replaceAll('TX', tx));
       }
       if (path.endsWith('/currencies/CZK')) {
         if (currencyMissing) return json('{"error":{"code":404}}', 404);
