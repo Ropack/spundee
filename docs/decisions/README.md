@@ -42,6 +42,7 @@ Not needed for local implementation details that are easy to change and affect o
 | [0005](0005-spendee-integration-via-firestore.md) | Integrate with Spendee through its Firestore backend | Accepted |
 | [0006](0006-claude-chat-as-entry-engine.md) | Claude chat as the engine for voice and photo entry | Accepted |
 | [0007](0007-merge-approved-prs-automatically.md) | Merge approved PRs automatically when nothing needs the owner | Accepted |
+| [0008](0008-choose-model-per-session.md) | Choose the model for each session by task | Accepted |
 | [0009](0009-ledger-batch-journal.md) | Record ledger batches in a local journal, not in Spendee | Accepted |
 | [0010](0010-google-sign-in-by-refresh-token-handover.md) | Google sign-in by handing over a web session's refresh token | Accepted |
 | [0011](0011-entry-record-store.md) | Local entry record store for transactions entered through Claude | Accepted |

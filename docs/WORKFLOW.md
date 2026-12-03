@@ -46,6 +46,21 @@ No large task is done in a single session.
    `in_progress`. It becomes `completed` when the approved PR is merged (step 4 of
    *Review and handoff*).
 
+### Choosing the model
+
+Not every session needs Opus. Whoever launches a session or subagent (task, review, rework)
+picks its model from the task ([ADR-0008](decisions/0008-choose-model-per-session.md)):
+
+| Model | Use for |
+|---|---|
+| Opus | Deeper analysis or complex tasks: research, architecture, data model, sync, integrations, tricky bugs, reviews of complex or risky changes |
+| Sonnet | Straightforward implementation with clear acceptance criteria; routine reviews and rework |
+| Haiku | Really simple tasks: mechanical edits, renames, config or docs tweaks, lookups |
+
+When unsure, pick the stronger model. Record the model in the dispatch comment. A session that
+finds its task harder than expected writes a `Checkpoint:` comment and asks to be relaunched on
+a stronger model.
+
 ## Review and handoff
 
 Code is always reviewed by a different session than the one that wrote it.
