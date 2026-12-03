@@ -44,6 +44,18 @@
           }
         ]
       }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "dart \"$CLAUDE_PROJECT_DIR/tool/task_cost.dart\" record",
+            "async": true,
+            "timeout": 120
+          }
+        ]
+      }
     ]
   },
   "extraKnownMarketplaces": {
