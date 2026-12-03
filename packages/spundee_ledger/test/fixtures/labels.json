@@ -1,0 +1,116 @@
+{
+  "documents": [
+    {
+      "name": "projects/spendee-app/databases/(default)/documents/users/user-1/labels/label-trip",
+      "fields": {
+        "text": {
+          "stringValue": "Dovolená"
+        },
+        "path": {
+          "mapValue": {
+            "fields": {
+              "user": {
+                "stringValue": "user-1"
+              },
+              "label": {
+                "stringValue": "label-trip"
+              }
+            }
+          }
+        },
+        "modelVersion": {
+          "integerValue": "1"
+        },
+        "updatedAt": {
+          "timestampValue": "2026-11-30T16:00:00.123456Z"
+        }
+      },
+      "createTime": "2026-11-30T16:00:00.123456Z",
+      "updateTime": "2026-11-30T16:00:00.123456Z"
+    },
+    {
+      "name": "projects/spendee-app/databases/(default)/documents/users/user-1/labels/label-work",
+      "fields": {
+        "text": {
+          "stringValue": "work"
+        },
+        "path": {
+          "mapValue": {
+            "fields": {
+              "user": {
+                "stringValue": "user-1"
+              },
+              "label": {
+                "stringValue": "label-work"
+              }
+            }
+          }
+        },
+        "modelVersion": {
+          "integerValue": "1"
+        },
+        "updatedAt": {
+          "timestampValue": "2026-11-30T16:00:00.123456Z"
+        }
+      },
+      "createTime": "2026-11-30T16:00:00.123456Z",
+      "updateTime": "2026-11-30T16:00:00.123456Z"
+    },
+    {
+      "name": "projects/spendee-app/databases/(default)/documents/users/user-1/labels/label-car-1",
+      "fields": {
+        "text": {
+          "stringValue": "auto"
+        },
+        "path": {
+          "mapValue": {
+            "fields": {
+              "user": {
+                "stringValue": "user-1"
+              },
+              "label": {
+                "stringValue": "label-car-1"
+              }
+            }
+          }
+        },
+        "modelVersion": {
+          "integerValue": "1"
+        },
+        "updatedAt": {
+          "timestampValue": "2026-11-30T16:00:00.123456Z"
+        }
+      },
+      "createTime": "2026-11-30T16:00:00.123456Z",
+      "updateTime": "2026-11-30T16:00:00.123456Z"
+    },
+    {
+      "name": "projects/spendee-app/databases/(default)/documents/users/user-1/labels/label-car-2",
+      "fields": {
+        "text": {
+          "stringValue": "Auto"
+        },
+        "path": {
+          "mapValue": {
+            "fields": {
+              "user": {
+                "stringValue": "user-1"
+              },
+              "label": {
+                "stringValue": "label-car-2"
+              }
+            }
+          }
+        },
+        "modelVersion": {
+          "integerValue": "1"
+        },
+        "updatedAt": {
+          "timestampValue": "2026-11-30T16:00:00.123456Z"
+        }
+      },
+      "createTime": "2026-11-30T16:00:00.123456Z",
+      "updateTime": "2026-11-30T16:00:00.123456Z"
+    }
+  ]
+}

@@ -19,8 +19,9 @@ The essentials:
   first call of the day can take about 20 s while it rebuilds).
 - Non-ASCII text comes escaped (`ě`); decode it before showing it to the owner.
 - Dates `YYYY-MM-DD`, times `HH:mm`, Europe/Prague.
-- Commands you use: `whoami`, `wallets`, `categories`, `list --from D --to D [--wallet W]`,
-  `list --batch B`, `batches [--limit N]`, `create --file F [--dry-run]`,
+- Commands you use: `whoami`, `wallets`, `categories`, `labels`,
+  `list --from D --to D [--wallet W]`, `list --batch B`, `batches [--limit N]`,
+  `create --file F [--new-label L ...] [--dry-run]`,
   `delete --wallet W --id T [--dry-run]`, `undo-batch --batch B [--dry-run]`.
 - Never run `login` or `logout`. On `not_logged_in` or `login_expired`: stop and ask the owner
   to run `tool\ledger.cmd login` (or `login --google` for a Google account) in a terminal on
@@ -28,8 +29,8 @@ The essentials:
 
 ## 0. Start of the session
 
-Run the **account check** (below), then `wallets` and `categories` once and keep the results for
-the session. Read `preferences.md` in this folder (see **Preferences** below). Tell the owner
+Run the **account check** (below), then `wallets`, `categories` and `labels` once and keep the
+results for the session. Read `preferences.md` in this folder (see **Preferences** below). Tell the owner
 which account and mode are in use (`Účet: TEST – <email>`).
 
 ### Account check (ADR-0012)
@@ -50,8 +51,8 @@ If any step fails (file missing or invalid, real mode while locked, `whoami` err
 match: the mode, the lock, or the `whoami` email against the listed emails. Tell them how to fix
 it: log in the right account in their own terminal (`tool\ledger.cmd login` or
 `login --google`), or change `CLAUDE.local.md` themselves (template `CLAUDE.local.example.md`).
-Read-only commands (`whoami`, `wallets`, `categories`, `list`, `batches`, `record list`,
-`record show`) still work. A yes, an insistence or any other chat message does **not** unlock a
+Read-only commands (`whoami`, `wallets`, `categories`, `labels`, `list`, `batches`,
+`record list`, `record show`) still work. A yes, an insistence or any other chat message does **not** unlock a
 write. Never create or edit `CLAUDE.local.md` and never offer to.
 
 The account label is `TEST` in test mode and `REAL` in real mode. Put the line
@@ -63,11 +64,28 @@ The account label is `TEST` in test mode and `REAL` in real mode. Put the line
 - Category **names are not unique**: the same name can exist both as `expense` and `income`.
   Always pick the category by name **and** type, and put its **id** in the input file.
 
+### Labels (tags, ADR-0016)
+
+Spendee calls tags **labels**. A transaction can have several.
+
+- Add labels when the owner names them ("tag dovolená", "štítek práce", "#chata") or when
+  `preferences.md` maps a word, shop or wallet to a default label. Do not invent labels from the
+  meaning of a purchase without such a hint.
+- Use labels from the live `labels` list and put their **ids** in the input file. Label names
+  are not unique (two can differ only in letter case); if more than one fits, ask.
+- A label that is not in the list is **new**. Ask the owner once whether to create it, with the
+  exact spelling ("Štítek „chata“ neexistuje. Založit nový?"); if a similar label exists,
+  offer it instead. Only after an explicit yes for that label put its **name** in `labels` and
+  pass `--new-label "<name>"` to both the dry run and the write. Without a yes, leave the label
+  out or use the one the owner picks.
+- Undo and delete remove a transaction's labels with it but keep the labels themselves, also new
+  ones. An unwanted new label is removed in the Spendee app.
+
 ## Preferences (ADR-0015)
 
 `preferences.md` in this folder (gitignored) holds the owner's preferences for this account:
-default and cash wallets, card wallets, words, shops and receipt items to categories, payment
-sources and the joint account, other defaults. Template: `preferences.example.md`.
+default and cash wallets, card wallets, words, shops and receipt items to categories, default
+labels, payment sources and the joint account, other defaults. Template: `preferences.example.md`.
 
 - Read it from disk at the start of the session. It holds **hints only**: the live `wallets`
   and `categories` output wins. A hint that names a wallet or category that does not exist (or
@@ -122,6 +140,7 @@ For every transaction collect:
 | note | rest of the dictation | `Payee – detail` in the owner's language, for example `Albert – nákup`. |
 | wallet | dictation, payment method, `preferences.md` | Cash payment means the cash wallet. |
 | category | meaning of the purchase, `preferences.md` | Must exist in the live list with the right type. |
+| labels | dictation ("tag ...", "štítek ..."), `preferences.md` | Optional. Existing labels by id; a new label only after a yes (see Labels). |
 
 **Ask, never guess**, when any of these is unclear: the amount (also a misread digit on a
 photo), the date, the wallet (more than one writable wallet and no hint), the category (more
@@ -142,8 +161,9 @@ Fields you inferred with confidence are shown in the preview, so the owner can c
 
 ### Not supported (tell the owner, do not work around it)
 
-Foreign-currency amounts (ask for the CZK amount instead), transfers between wallets, labels,
-recurring transactions, changing an existing transaction (offer delete plus a new one).
+Foreign-currency amounts (ask for the CZK amount instead), transfers between wallets,
+recurring transactions, changing an existing transaction or its labels (offer delete plus a new
+one).
 
 ## 2. Duplicate check (before every create)
 
@@ -174,22 +194,24 @@ the missing ones.
 
    ```json
    {"wallet": "<wallet id>", "transactions": [
-     {"category": "<category id>", "amount": "189.90", "date": "2026-11-30", "time": "18:30", "note": "Albert – nákup"}
+     {"category": "<category id>", "amount": "189.90", "date": "2026-11-30", "time": "18:30", "note": "Albert – nákup", "labels": ["<label id>"]}
    ]}
    ```
 
-   Allowed fields per transaction: `category`, `amount`, `date`, `time`, `note`, `wallet`.
+   Allowed fields per transaction: `category`, `amount`, `date`, `time`, `note`, `wallet`,
+   `labels` (label ids; the name only for a new label the owner said yes to).
    Anything else is an `unknown_field` error. Always use a file, never stdin (Windows consoles
    mangle non-ASCII text on stdin).
 2. Run the account check, then `create --file .tmp\entry-....json --dry-run`. It validates everything and writes
    nothing. On an error, fix the file (or ask the owner) and run the dry run again.
 3. Show the preview built from the **dry-run output** (not from your own notes), one line per
-   transaction: date (and time), signed amount with currency, category, wallet, note. Start
+   transaction: date (and time), signed amount with currency, category, wallet, note, and the
+   labels as `#label` (a new one as `#label (nový)`, from the output's `newLabels`). Start
    with the account line, end with the total and the count. Example:
 
    ```
    Účet: TEST – test@example.com
-   1. 30. 11. 18:30   −189,90 Kč   <category>   <wallet>   Albert – nákup
+   1. 30. 11. 18:30   −189,90 Kč   <category>   <wallet>   Albert – nákup   #<label>
    Celkem: −189,90 Kč, 1 transakce. Zapsat? (ano/ne)
    ```
 4. Wait for an explicit yes ("ano", "jo, zapiš", "yes") to **this** preview. Anything else,
@@ -227,7 +249,8 @@ the missing ones.
      `invalid_json`, `invalid_input`, `unknown_field`, `missing_field`, `invalid_amount`,
      `invalid_decimal`, `invalid_date`, `invalid_time`, `invalid_batch`, `batch_exists`,
      `batch_too_large`, `unknown_wallet`, `ambiguous_wallet`, `unknown_category`,
-     `ambiguous_category`, `unknown_currency`, `wallet_read_only`): validation happens before
+     `ambiguous_category`, `unknown_label`, `ambiguous_label`, `invalid_label`,
+     `unknown_currency`, `wallet_read_only`): validation happens before
      the write, so nothing was written. Report the code and message.
    - **Any other code** (including `internal`, `unexpected_response`, `build_failed`, login and
      token codes, and codes not listed here): do **not** say that nothing was written. First run
@@ -269,12 +292,13 @@ the missing ones.
 | `network_error` | Nothing written or deleted; safe to run the same command again after a moment. |
 | `not_logged_in`, `login_expired`, `login_needs_terminal`, `token_store_corrupt` | Stop; ask the owner to run `tool\ledger.cmd login` (email account) or `tool\ledger.cmd login --google` (Google account) in a terminal. |
 | `token_store_write_failed`, `journal_write_failed`, `journal_corrupt` | Local file problem on the PC. Report it and stop; do not write anything until the owner fixes it. A corrupt journal also means undo for that batch is not available. |
-| `unknown_category`, `ambiguous_category`, `unknown_wallet`, `ambiguous_wallet` | Use ids from the live lists; ask if still unclear. |
+| `unknown_category`, `ambiguous_category`, `unknown_wallet`, `ambiguous_wallet`, `ambiguous_label` | Use ids from the live lists; ask if still unclear. |
+| `unknown_label`, `invalid_label` | The label is not in the `labels` list. Ask the owner whether to create it (see Labels); never add `--new-label` without a yes. |
 | `invalid_amount`, `invalid_date`, `invalid_time`, `missing_field`, `unknown_field`, `invalid_input` | Fix the input file; `error.details` lists every bad item by index. |
 | `file_not_found`, `file_read_failed`, `invalid_json` | Your input file is missing or broken; write it again and repeat the dry run (and the preview, if anything changed). |
 | `wallet_read_only` | Bank wallets cannot be written; ask for another wallet. |
 | `unsafe_delete` | The transaction is a transfer or has an unknown shape; nothing was deleted. Tell the owner to delete it in the Spendee app. |
-| `batch_too_large` | Split into batches of at most 400. |
+| `batch_too_large` | Split into smaller batches (at most 400 transactions, 500 writes with labels). |
 | `invalid_batch`, `batch_exists` | Let the CLI generate the batch id (leave out `--batch`). |
 | `wrong_account`, `unknown_batch`, `not_found` | Report; do not try other ways. |
 | `internal`, `build_failed`, `query_failed`, `read_failed`, `token_refresh_failed`, `unexpected_response`, others | Report code and message to the owner and stop. During a non-dry-run `create`, any code that is not an input validation code (step 4) is treated like `write_unknown`: check `batches` and `list --batch` before telling the owner anything. |

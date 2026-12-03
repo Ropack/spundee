@@ -38,6 +38,11 @@ class SpendeeLedger implements LedgerAdapter {
   ];
 
   @override
+  Future<List<LedgerLabel>> labels() async => [
+    for (final doc in await _fs.list('users/$_user/labels')) _labelFrom(doc),
+  ];
+
+  @override
   Future<List<LedgerTransaction>> transactions({
     required DateTime from,
     required DateTime to,
@@ -90,21 +95,36 @@ class SpendeeLedger implements LedgerAdapter {
   }
 
   @override
-  String newTransactionId() => _newId();
+  String newId() => _newId();
 
   @override
-  Future<void> check(List<NewTransaction> transactions) async {
-    await _prepare(transactions);
+  Future<void> check(
+    List<NewTransaction> transactions, {
+    List<NewLabel> newLabels = const [],
+  }) async {
+    await _prepare(transactions, newLabels);
   }
 
   /// Validates [transactions] and resolves the USD rate per wallet currency.
   Future<Map<String, String>> _prepare(
     List<NewTransaction> transactions,
+    List<NewLabel> newLabels,
   ) async {
     if (transactions.length > 400) {
       throw LedgerException(
         'batch_too_large',
         'At most 400 transactions can be created in one batch.',
+      );
+    }
+    final writes =
+        transactions.length +
+        newLabels.length +
+        transactions.fold(0, (n, tx) => n + tx.labelIds.length);
+    if (writes > maxCommitWrites) {
+      throw LedgerException(
+        'batch_too_large',
+        'The batch needs $writes writes (transactions, labels and label '
+            'links); at most $maxCommitWrites fit in one commit.',
       );
     }
     final walletsById = {for (final w in await wallets()) w.id: w};
@@ -127,11 +147,30 @@ class SpendeeLedger implements LedgerAdapter {
 
   @override
   Future<List<LedgerTransaction>> create(
-    List<NewTransaction> transactions,
-  ) async {
+    List<NewTransaction> transactions, {
+    List<NewLabel> newLabels = const [],
+  }) async {
     if (transactions.isEmpty) return const [];
-    final rateByWallet = await _prepare(transactions);
-    final writes = <Map<String, Object?>>[];
+    final rateByWallet = await _prepare(transactions, newLabels);
+    // Like the web app: labels, transactions and the transactions' label
+    // links in one commit (verified shapes: docs/research/spendee-api.md).
+    final writes = <Map<String, Object?>>[
+      for (final label in newLabels)
+        {
+          'update': {
+            'name': '$spendeeDocuments/users/$_user/labels/${label.id}',
+            'fields': encodeFields({
+              'text': label.name,
+              'path': {'user': _user, 'label': label.id},
+              'modelVersion': 1,
+            }),
+          },
+          'currentDocument': {'exists': false},
+          'updateTransforms': [
+            {'fieldPath': 'updatedAt', 'setToServerValue': 'REQUEST_TIME'},
+          ],
+        },
+    ];
     final created = <LedgerTransaction>[];
     for (final tx in transactions) {
       final perUsd = rateByWallet[tx.walletId]!;
@@ -162,6 +201,31 @@ class SpendeeLedger implements LedgerAdapter {
           {'fieldPath': 'updatedAt', 'setToServerValue': 'REQUEST_TIME'},
         ],
       });
+      for (final labelId in tx.labelIds.toSet()) {
+        final linkId = _newId();
+        writes.add({
+          'update': {
+            'name':
+                '$spendeeDocuments/${_txPath(tx.walletId, tx.id)}'
+                '/transactionLabels/$linkId',
+            'fields': encodeFields({
+              'label': labelId,
+              'author': _user,
+              'path': {
+                'user': _user,
+                'wallet': tx.walletId,
+                'transaction': tx.id,
+                'transactionLabel': linkId,
+              },
+              'modelVersion': 1,
+            }),
+          },
+          'currentDocument': {'exists': false},
+          'updateTransforms': [
+            {'fieldPath': 'createdAt', 'setToServerValue': 'REQUEST_TIME'},
+          ],
+        });
+      }
       created.add(
         LedgerTransaction(
           id: tx.id,
@@ -194,10 +258,27 @@ class SpendeeLedger implements LedgerAdapter {
       }
       _requireWritable(wallet);
     }
-    // Like the web app: a plain delete of the transaction document. Spendee
+    // Firestore does not delete subcollections with their parent, so the
+    // label links are deleted explicitly, in the same commit.
+    final links = <String>[
+      for (final ref in refs)
+        for (final doc in await _fs.list(
+          '${_txPath(ref.walletId, ref.id)}/transactionLabels',
+        ))
+          doc['name']! as String,
+    ];
+    if (refs.length + links.length > maxCommitWrites) {
+      throw LedgerException(
+        'batch_too_large',
+        'Deleting needs ${refs.length + links.length} writes (transactions '
+            'and label links); at most $maxCommitWrites fit in one commit.',
+      );
+    }
+    // The transaction itself: a plain delete, like the web app. Spendee
     // itself records deletions in users/{u}/deletedDocuments. Firestore
     // answers 403 (not 404) when a document is already gone.
     await _fs.commit([
+      for (final name in links) {'delete': name},
       for (final ref in refs)
         {
           'delete': '$spendeeDocuments/${_txPath(ref.walletId, ref.id)}',
@@ -260,6 +341,11 @@ LedgerWallet _walletFrom(Map<String, Object?> doc) {
   );
 }
 
+LedgerLabel _labelFrom(Map<String, Object?> doc) => LedgerLabel(
+  id: _idOf(doc),
+  name: decodeFields(doc['fields'])['text'] as String? ?? '',
+);
+
 LedgerCategory _categoryFrom(Map<String, Object?> doc) {
   final f = decodeFields(doc['fields']);
   final image = f['image'];
@@ -293,6 +379,9 @@ LedgerTransaction _transactionFrom(Map<String, Object?> doc) {
     modelVersion: f['modelVersion'] as int?,
   );
 }
+
+/// Firestore accepts at most 500 writes in one commit.
+const maxCommitWrites = 500;
 
 final _random = Random.secure();
 

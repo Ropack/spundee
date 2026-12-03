@@ -15,6 +15,7 @@
     "allow": [
       "PowerShell(..\\tool\\ledger.cmd wallets:*)",
       "PowerShell(..\\tool\\ledger.cmd categories:*)",
+      "PowerShell(..\\tool\\ledger.cmd labels:*)",
       "PowerShell(..\\tool\\ledger.cmd list:*)",
       "PowerShell(..\\tool\\ledger.cmd batches:*)",
       "PowerShell(..\\tool\\ledger.cmd whoami:*)",
@@ -22,6 +23,7 @@
       "PowerShell(..\\tool\\ledger.cmd record show:*)",
       "Bash(../tool/ledger.cmd wallets:*)",
       "Bash(../tool/ledger.cmd categories:*)",
+      "Bash(../tool/ledger.cmd labels:*)",
       "Bash(../tool/ledger.cmd list:*)",
       "Bash(../tool/ledger.cmd batches:*)",
       "Bash(../tool/ledger.cmd whoami:*)",

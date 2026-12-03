@@ -150,7 +150,7 @@ void main() {
     test('creates transactions in exactly the web app shape', () async {
       final created = await ledger.create([
         NewTransaction(
-          id: ledger.newTransactionId(),
+          id: ledger.newId(),
           walletId: 'wallet-cash',
           categoryId: 'cat-food',
           amountMinor: -15000,
@@ -159,7 +159,7 @@ void main() {
           note: 'Oběd',
         ),
         NewTransaction(
-          id: ledger.newTransactionId(),
+          id: ledger.newId(),
           walletId: 'wallet-cash',
           categoryId: 'cat-salary',
           amountMinor: 100000,
@@ -229,7 +229,7 @@ void main() {
       await expectLater(
         ledger.create([
           NewTransaction(
-            id: ledger.newTransactionId(),
+            id: ledger.newId(),
             walletId: 'wallet-bank',
             categoryId: 'cat-food',
             amountMinor: -100,
@@ -294,7 +294,7 @@ void main() {
 
     test('reports a commit with an unknown outcome as write_unknown', () async {
       NewTransaction tx() => NewTransaction(
-        id: ledger.newTransactionId(),
+        id: ledger.newId(),
         walletId: 'wallet-cash',
         categoryId: 'cat-food',
         amountMinor: -100,
