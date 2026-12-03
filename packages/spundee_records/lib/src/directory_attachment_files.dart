@@ -29,10 +29,7 @@ class DirectoryAttachmentFiles implements AttachmentFiles {
     final target = File(path);
     var alreadyStored = false;
     try {
-      // Same name means same content; a size mismatch means a damaged copy,
-      // which is replaced.
-      alreadyStored =
-          target.existsSync() && target.lengthSync() == file.sizeBytes;
+      alreadyStored = await _holdsContent(target, file);
       if (!alreadyStored) {
         await target.parent.create(recursive: true);
         final suffix = _random.nextInt(1 << 32).toRadixString(16);
@@ -68,6 +65,17 @@ class DirectoryAttachmentFiles implements AttachmentFiles {
       throw ArgumentError.value(mediaType, 'mediaType', 'not an accepted type');
     }
     return location.attachmentPath(sha256, type.extension);
+  }
+
+  /// Whether [target] already holds exactly the content of [file]. The name
+  /// is the hash, but a stored file can be damaged or truncated, so its
+  /// hash is checked; a mismatch means the copy is replaced.
+  static Future<bool> _holdsContent(File target, AttachmentFile file) async {
+    if (!target.existsSync()) return false;
+    // Cheap check first: a different size is never the same content.
+    if (await target.length() != file.sizeBytes) return false;
+    final stored = await sha256.bind(target.openRead()).first;
+    return stored.toString() == file.sha256;
   }
 
   /// Reads and checks the source once: the checks and the hash describe the
