@@ -14,8 +14,9 @@ Uses the `orchestrate` skill. Responsibilities:
    clear descriptions with acceptance criteria, dependencies (`trekker dep add`).
 2. Decide what is next (`trekker ready`), and start task sessions — one per task, each in its own
    git worktree (Claude desktop "new session in worktree", or a subagent with worktree isolation).
-3. Start a review session for every finished PR and a rework session when the review requests
-   changes. Merge approved PRs automatically when nothing needs the owner (see step 4 of
+3. Start a review session for every finished PR, unless it decides the PR is small and
+   low-impact enough to skip review (see *Skipping review for small changes*), and a rework
+   session when the review requests changes. Merge approved PRs automatically when nothing needs the owner (see step 4 of
    *Review and handoff*), close their tasks and clean up their worktrees and branches.
 4. Never implement feature code itself. Small doc/backlog edits are fine.
 
@@ -63,7 +64,9 @@ a stronger model.
 
 ## Review and handoff
 
-Code is always reviewed by a different session than the one that wrote it.
+Code is always reviewed by a different session than the one that wrote it. The one exception
+is a small, low-impact PR for which the orchestrator skips the review (see *Skipping review for
+small changes* below).
 
 1. **Implement** — the author session opens the PR, writes a `Handoff:` comment and tags the
    task `needs-review`.
@@ -78,9 +81,10 @@ Code is always reviewed by a different session than the one that wrote it.
    needs their attention ([ADR-0007](decisions/0007-merge-approved-prs-automatically.md)).
    All of these must hold:
    - a reviewer session (not the author) tagged the task `approved`, with no later rework
-     waiting for review;
-   - the PR head is the approved commit: the SHA in the `Review:` comment, or that commit
-     followed only by clean merges of `main`;
+     waiting for review, or the orchestrator recorded `Review: skipped` for the PR (see
+     *Skipping review for small changes*);
+   - the PR head is the approved commit: the SHA in the `Review:` comment (or the skip
+     record), or that commit followed only by clean merges of `main`;
    - CI is green on the PR head (`gh pr checks <n>`);
    - the PR is mergeable: no conflicts, and the branch is up to date with `main` (branch
      protection is strict);
@@ -112,6 +116,26 @@ Research and design tasks follow the same loop: a reviewer session reviews the d
 or orchestrator acceptance does not replace the `approved` tag. A document that needs the
 owner's acceptance, or leaves a decision to the owner, counts as an open owner decision and
 blocks automatic merge.
+
+### Skipping review for small changes
+
+The orchestrator may skip the separate review session for a PR that is very small and/or where
+a mistake would have low impact ([ADR-0013](decisions/0013-skip-review-for-small-changes.md)).
+No extra process: the orchestrator decides.
+
+- **Who and when**: only the orchestrator, after reading the finished PR's diff. It may note the
+  intent at dispatch, but decides on the PR. The author session never skips its own review.
+- **Fits**: typo or wording fixes, small docs tweaks, trivial config changes, a one-line fix
+  with an obvious test.
+- **Never skip** when the change touches security, credentials or login; Spendee writes or
+  Spendee account handling; entry permissions (`entry/.claude/settings.json`, the account line
+  in `entry/CLAUDE.md`); the data model or migrations; or personal data. When in doubt, review.
+- **Record**: one comment,
+  `Review: skipped by orchestrator at <full head SHA>. Reason: <why>.`, and tag the task
+  `approved`.
+- **Merge**: the conditions of step 4 still apply. The orchestrator has read the diff, CI is
+  green and the PR is `CLEAN`. A new commit other than a clean merge of `main` needs a new
+  decision (a new skip record or a normal review).
 
 ## Decision records
 

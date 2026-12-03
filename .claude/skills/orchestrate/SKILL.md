@@ -37,11 +37,23 @@ The orchestrator plans and coordinates. It does not implement feature code.
 
 ## Review and merge
 
-- Every PR is reviewed by a separate reviewer session (see `docs/WORKFLOW.md`, *Review and handoff*).
+- Every PR is reviewed by a separate reviewer session (see `docs/WORKFLOW.md`, *Review and handoff*),
+  unless you skip the review for it.
+- **Decide on review** when a task session hands off its PR (ADR-0013). Read the diff
+  (`gh pr diff <n>`). You may skip the review session when the change is very small and/or a
+  mistake in it would have low impact (typo or wording fix, small docs tweak, trivial config,
+  one-line fix with an obvious test). You may note this intent at dispatch, but decide on the PR.
+  **Never skip** when it touches security, credentials or login; Spendee writes or Spendee
+  account handling; entry permissions (`entry/.claude/settings.json`, the account line in
+  `entry/CLAUDE.md`); the data model or migrations; or personal data. When in doubt, start a
+  review session. To skip, record it and tag the task:
+  `trekker comment add <id> -a orchestrator -c "Review: skipped by orchestrator at <full head SHA>. Reason: <why>."`
+  and set the `approved` tag (replacing `needs-review`).
 - `gh pr list`, `gh pr checks <n>`, `gh pr view <n> --json mergeable,mergeStateStatus`.
 - **Merge automatically, without asking the user**, when all hold (ADR-0007):
-  - the task is tagged `approved` by a reviewer session (not the author), no rework pending;
-  - the PR head is the approved commit: the SHA in the `Review:` comment, or that commit
+  - the task is tagged `approved` by a reviewer session (not the author), no rework pending,
+    or you recorded `Review: skipped` for it (ADR-0013) after reading the diff;
+  - the PR head is the approved commit: the SHA in the `Review:` comment (or skip record), or that commit
     followed only by clean merges of `main` (no conflict resolution, no extra edits);
   - CI is green on the PR head;
   - the PR is mergeable: no conflicts, and the branch is up to date with `main` (branch
@@ -63,7 +75,8 @@ The orchestrator plans and coordinates. It does not implement feature code.
      - `git log --merges --remerge-diff --oneline <head-sha> --not <reviewed-sha> origin/main`
        prints only commit lines, no diff.
 
-     If any check fails, do not merge: tag the task `needs-review` and start a reviewer session.
+     If any check fails, do not merge: tag the task `needs-review` and start a reviewer session
+     (for a skipped review you may instead read the new diff and write a new skip record).
   3. `gh pr merge <n> --merge --match-head-commit <head-sha>` (merge commit, never squash or
      rebase). If it is rejected because the head moved or the branch is behind again, repeat
      from step 1.
