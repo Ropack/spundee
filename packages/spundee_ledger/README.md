@@ -229,6 +229,10 @@ and the source path is never kept (only its file name, as `originalName`).
   attachment (`"attachment": "existing"`), so a receipt split into several transactions is
   linked to each record but kept once. Attaching it again to the same record changes nothing
   (`"link": "existing"`).
+- If storing or linking a later file fails (for example `attachment_write_failed` or
+  `store_busy`), the files before it stay attached. The error keeps the failure's code and its
+  `details` are `{"failedFile": "<path>", "attached": [<attachment>, ...]}` with what was
+  attached, so the call can be retried (already linked files report `"link": "existing"`).
 - `--dry-run` checks the files and returns what would happen, without copying or linking; a new
   attachment has `"id": null` there.
 
@@ -277,7 +281,9 @@ Record commands add: `unknown_record`, `ambiguous_record`, `record_deleted`,
 or PDF by content, or empty), `attachment_read_failed`, `attachment_write_failed`, and the record
 store codes (`spundee_records`): `store_open_failed`, `schema_too_new`, `store_busy` (another
 process holds the database; safe to retry), `constraint_failed`, `storage_failed`,
-`invalid_record`, `not_found`.
+`invalid_record`, and `record_not_found` (a record, payment source or attachment the store
+cannot find; the store's own code is `not_found`, renamed so it is not confused with the
+ledger's `not_found` for missing Spendee transactions).
 
 On `not_logged_in`, `login_expired` or `token_store_corrupt`, stop and ask the owner to run
 `tool\ledger.cmd login` (or `login --google` for a Google account) in a terminal. `network_error` is safe to retry; `write_unknown` is

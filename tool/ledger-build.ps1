@@ -14,12 +14,16 @@ $pkg = Join-Path $repo 'packages/spundee_ledger'
 $records = Join-Path $repo 'packages/spundee_records'
 $out = Join-Path $pkg 'build/cli'
 $exe = Join-Path $out 'bundle/bin/ledger.exe'
+$sqlite = Join-Path $out 'bundle/lib/sqlite3.dll'
 
 $sources = @(Get-ChildItem -Recurse -File -Filter *.dart (Join-Path $pkg 'bin'), (Join-Path $pkg 'lib'), (Join-Path $records 'lib'))
 $sources += Get-Item (Join-Path $pkg 'pubspec.yaml'), (Join-Path $records 'pubspec.yaml'), (Join-Path $repo 'pubspec.lock')
 $newest = ($sources | Measure-Object -Property LastWriteTimeUtc -Maximum).Maximum
 
-if ((Test-Path $exe) -and (Get-Item $exe).LastWriteTimeUtc -ge $newest) { exit 0 }
+# Skip only when the whole bundle is there: without lib\sqlite3.dll every
+# record command fails with store_open_failed.
+if ((Test-Path $exe) -and (Test-Path $sqlite) -and
+    (Get-Item $exe).LastWriteTimeUtc -ge $newest) { exit 0 }
 
 Write-Output 'Building the ledger CLI...'
 Push-Location $pkg
@@ -31,6 +35,10 @@ try {
     if ($LASTEXITCODE -ne 0) { exit 1 }
     & dart build cli -t bin/ledger.dart -o $out
     if ($LASTEXITCODE -ne 0) { exit 1 }
+    if (-not (Test-Path $sqlite)) {
+        [Console]::Error.WriteLine("The build did not write $sqlite.")
+        exit 1
+    }
     # The build may keep the old exe's time when nothing changed; touch it so
     # the staleness check above does not rebuild on every call.
     (Get-Item $exe).LastWriteTimeUtc = [DateTime]::UtcNow

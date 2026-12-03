@@ -1,5 +1,12 @@
 part of 'cli.dart';
 
+/// The CLI error code for a record store error [code]. The store's
+/// `not_found` (a missing record, payment source or attachment reference)
+/// becomes `record_not_found`, so it cannot be confused with the ledger's
+/// `not_found` (a missing Spendee transaction). Other codes pass through.
+String _recordErrorCode(String code) =>
+    code == RecordStoreErrors.notFound ? 'record_not_found' : code;
+
 /// The `record` command group: read and edit the local entry record store
 /// (ADR-0011). These commands never talk to Spendee and need no login.
 class _RecordCommands {
@@ -245,20 +252,33 @@ class _RecordCommands {
     } else {
       // Copy at once: the source paths are transient and never kept.
       for (final path in paths) {
-        final imported = await importAttachment(
-          store,
-          files,
-          path,
-          clock: clock,
-        );
-        final attachment = imported.attachment;
-        final wasLinked = !linked.add(attachment.id);
-        await store.linkAttachment(entry.id, attachment.id);
-        attached.add({
-          ..._renderAttachment(attachment),
-          'attachment': imported.created ? 'new' : 'existing',
-          'link': wasLinked ? 'existing' : 'new',
-        });
+        try {
+          final imported = await importAttachment(
+            store,
+            files,
+            path,
+            clock: clock,
+          );
+          final attachment = imported.attachment;
+          final wasLinked = linked.contains(attachment.id);
+          await store.linkAttachment(entry.id, attachment.id);
+          linked.add(attachment.id);
+          attached.add({
+            ..._renderAttachment(attachment),
+            'attachment': imported.created ? 'new' : 'existing',
+            'link': wasLinked ? 'existing' : 'new',
+          });
+        } on RecordStoreException catch (e) {
+          // The files were checked above, so this is a write or store
+          // failure. Earlier files stay linked: report them, so the caller
+          // knows what to retry or detach.
+          throw LedgerException(
+            _recordErrorCode(e.code),
+            '${e.message} Attached before the failure: ${attached.length} '
+            'of ${paths.length} file(s); see details.',
+            details: {'failedFile': path, 'attached': attached},
+          );
+        }
       }
     }
     return {

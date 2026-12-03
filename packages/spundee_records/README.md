@@ -87,7 +87,8 @@ named by its hash, so the same content is stored once and can be linked to sever
   extension of the detected type.
 - `DirectoryAttachmentFiles.copyIn(path)` reads the source once (size checked before reading),
   checks it, hashes it and writes it through a temporary file and a rename. A stored file with
-  the same hash and size is kept; one with another size (damaged) is replaced. `inspect(path)`
+  the same content is kept: the stored file's own SHA-256 is checked (size first, as a quick
+  test), so a damaged or truncated copy is replaced. `inspect(path)`
   does the same checks without writing (dry runs).
 - Source paths are never stored: Claude Code's upload paths are transient. Only the file name
   is kept, as `originalName`.
