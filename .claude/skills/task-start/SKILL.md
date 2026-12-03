@@ -23,6 +23,8 @@ highest-priority unblocked task; tell the user which one.
 3. **Claim**
    - `trekker task update <id> -s in_progress`
    - `trekker comment add <id> -a claude -c "Started. Plan: <2-4 bullet plan>"`
+   - `dart tool/task_cost.dart mark <id>` counts this session's Claude usage for the task
+     (`docs/WORKFLOW.md`, *Cost per task*).
 4. **Branch**
    - `git fetch origin` then branch from `origin/main`:
      `git switch -c <type>/<id-lowercase>-<short-slug> origin/main`

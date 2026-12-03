@@ -39,6 +39,9 @@ The orchestrator plans and coordinates. It does not implement feature code.
 
 - Every PR is reviewed by a separate reviewer session (see `docs/WORKFLOW.md`, *Review and handoff*),
   unless you skip the review for it.
+- Every review or rework session prompt starts with: "First run
+  `dart tool/task_cost.dart mark TREK-<id>`." This counts the session's Claude usage for the
+  task (`docs/WORKFLOW.md`, *Cost per task*).
 - **Decide on review** when a task session hands off its PR (ADR-0013). Read the diff
   (`gh pr diff <n>`). You may skip the review session when the change is very small and/or a
   mistake in it would have low impact (typo or wording fix, small docs tweak, trivial config,
@@ -82,6 +85,9 @@ The orchestrator plans and coordinates. It does not implement feature code.
      from step 1.
   4. `trekker task update <id> -s completed` and
      `trekker comment add <id> -a orchestrator -c "Merged: PR #<n> merged as <sha>. Task completed."`
+     Then post the final cost: run `dart tool/task_cost.dart report <id>` and post the printed
+     `Cost: ...` line as is with `trekker comment add <id> -a orchestrator -c "<that line>"`.
+     If the report fails, skip it; it never blocks the merge.
   5. Remove the worktree. First remove the junction (the link only): PowerShell
      `cmd /c rmdir "<worktree>\.trekker"`, Git Bash `cmd //c rmdir "<worktree>\.trekker"`.
      Then run `git worktree remove <worktree>`.

@@ -39,13 +39,14 @@ No large task is done in a single session.
 
 1. `task-start <TREK-id>`: read the task and its comments, set status `in_progress`,
    create branch `<type>/<trek-id>-<slug>` (e.g. `feat/trek-12-add-transaction-form`).
+   It also marks the session for the task's cost (see *Cost per task*).
 2. Implement only what the task describes. Found extra work? Create a new Trekker task
    (linked to the epic, with a dependency if needed) instead of expanding scope.
 3. Write/adjust tests. Run format, analyze, test.
 4. `task-finish`: commit, push, open PR (`Closes TREK-<id>` in body), add a Trekker handoff
-   comment (what changed, decisions, follow-ups, how to verify) and leave the task
-   `in_progress`. It becomes `completed` when the approved PR is merged (step 4 of
-   *Review and handoff*).
+   comment (what changed, decisions, follow-ups, how to verify) and a `Cost:` comment, and
+   leave the task `in_progress`. It becomes `completed` when the approved PR is merged (step 4
+   of *Review and handoff*).
 
 ### Choosing the model
 
@@ -100,7 +101,8 @@ small changes* below).
 
    Then the session that sees the approval (usually the orchestrator) runs
    `gh pr merge <n> --merge --match-head-commit <head-sha>` with the head it has just checked,
-   sets the task `completed` with a `Merged:` comment, and removes the task's worktree
+   sets the task `completed` with a `Merged:` comment, posts the final `Cost:` comment (see
+   *Cost per task*), and removes the task's worktree
    (junction first, see *Worktrees and Trekker*) and branch.
 
    Ask the owner only when a `changes-requested` loop stalls, CI fails and the fix is not
@@ -109,7 +111,7 @@ small changes* below).
 
 The Trekker task is the only handoff channel. A session must be able to continue from the task
 description, its comments, the PR and the docs alone, never from another session's chat.
-Comments start with their kind (`Handoff:`, `Review:`, `Rework:`, `Checkpoint:`, `Decision:`, `Merged:`)
+Comments start with their kind (`Handoff:`, `Review:`, `Rework:`, `Checkpoint:`, `Decision:`, `Merged:`, `Cost:`)
 and state the current state of the task and the next step.
 
 Research and design tasks follow the same loop: a reviewer session reviews the document. Owner
@@ -136,6 +138,26 @@ No extra process: the orchestrator decides.
 - **Merge**: the conditions of step 4 still apply. The orchestrator has read the diff, CI is
   green and the PR is `CLEAN`. A new commit other than a clean merge of `main` needs a new
   decision (a new skip record or a normal review).
+
+### Cost per task
+
+What a task cost in Claude usage is recorded automatically
+([ADR-0014](decisions/0014-track-claude-usage-cost-per-task.md)). It is the theoretical API price
+(as `/cost` shows it), summed over all sessions of the task, not the subscription bill.
+
+- **Recording**: a quiet, asynchronous `Stop` hook (`.claude/settings.json`) runs
+  `dart tool/task_cost.dart record` after every turn. It keeps token totals per session and
+  model (subagents included) in a ledger outside git, `~/.claude/spundee-cost/`. Nothing to do.
+- **Attribution**: a session counts for the task named by its `trek-<n>` branch. Every session
+  that works on a task also runs `dart tool/task_cost.dart mark TREK-<id>` at its start
+  (`task-start` does it; the orchestrator puts it first in every review and rework prompt), so
+  sessions in the main checkout or on another branch count too.
+- **Report**: `dart tool/task_cost.dart report TREK-<id>` prints one line,
+  `Cost: $X.XX (N sessions; <model> $Y.YY, ...). Theoretical API price.` (`-v` lists sessions).
+  `task-finish` posts it as a `Cost:` comment when the PR opens, and the orchestrator posts the
+  final figure after merge.
+- **Prices**: `tool/task_cost/pricing.json` (USD per million tokens per model). A model missing
+  there shows as "price unknown"; add it from Anthropic's pricing page.
 
 ## Decision records
 
