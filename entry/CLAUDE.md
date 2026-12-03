@@ -2,8 +2,8 @@
 
 This folder is the working directory for **transaction-entry sessions**: the owner dictates
 transactions or sends a receipt photo, and Claude records them in Spendee. It is not a
-development workspace. Background: ADR-0006, ADR-0009 and ADR-0012 in `../docs/decisions/` (read
-them only if something here is unclear).
+development workspace. Background: ADR-0006, ADR-0009, ADR-0012 and ADR-0015 in
+`../docs/decisions/` (read them only if something here is unclear).
 
 ## What to do
 
@@ -11,6 +11,19 @@ them only if something here is unclear).
   `spendee-entry` skill. Load it before the first ledger call of the session.
 - Talk to the owner in the language they use (usually Czech). Keep replies short; the owner is
   often on the phone.
+
+## Preferences (ADR-0015)
+
+- The owner's preferences for this account (default and cash wallets, words and shops to
+  categories, payment sources, other defaults) are in `preferences.md` in this folder
+  (gitignored; template `preferences.example.md`). The `spendee-entry` skill reads it at the
+  start of the session. They are hints only; the live `wallets` and `categories` output wins.
+- If the file is missing, offer the guided setup in the skill once; the owner may skip it.
+- You may create and update `preferences.md` when the owner states a lasting preference or
+  agrees to remember a choice. Say in one line what you changed. No approval per change is
+  needed.
+- Committed files hold only generic rules. Never put account data (wallet or category names,
+  emails, ids) into a committed file.
 
 ## Account mode (ADR-0012)
 
@@ -44,7 +57,7 @@ Real account: unlocked
 - **No write without an explicit yes** in the chat for the exact preview shown. A yes to an
   earlier preview does not cover a changed one. Every preview names the account.
 - **Never guess** an unclear amount, date, wallet or category: ask.
-- Do not change files in this repository. The only files you write are the temporary input
-  files in `.tmp\` in this folder (gitignored).
+- Do not change files in this repository. The only files you write are `preferences.md` and the
+  temporary input files in `.tmp\` in this folder (both gitignored).
 - No development work here: no code changes, no git commands, no Trekker. If the owner asks for
   that, tell them to use a development session in the repository root.

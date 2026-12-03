@@ -1,6 +1,6 @@
 ---
 name: spendee-entry
-description: Record, check, delete or undo Spendee transactions from the owner's dictation or a receipt photo, using the ledger CLI. Use for any request like "zapiš", "přidej útratu", "tady je účtenka", "co mi chybí za minulý týden", "smaž to", "vrať to zpátky".
+description: Record, check, delete or undo Spendee transactions from the owner's dictation or a receipt photo, using the ledger CLI, and keep the owner's entry preferences. Use for any request like "zapiš", "přidej útratu", "tady je účtenka", "co mi chybí za minulý týden", "smaž to", "vrať to zpátky", "nastav preference", "zapamatuj si".
 ---
 
 # spendee-entry
@@ -29,7 +29,8 @@ The essentials:
 ## 0. Start of the session
 
 Run the **account check** (below), then `wallets` and `categories` once and keep the results for
-the session. Tell the owner which account and mode are in use (`Účet: TEST – <email>`).
+the session. Read `preferences.md` in this folder (see **Preferences** below). Tell the owner
+which account and mode are in use (`Účet: TEST – <email>`).
 
 ### Account check (ADR-0012)
 
@@ -59,11 +60,53 @@ The account label is `TEST` in test mode and `REAL` in real mode. Put the line
 ### Wallets and categories
 
 - Use only wallets with `writable: true`.
-- Category **names are not unique**: `Gifts`, `Other` and `Reconciliation` exist both as
-  `expense` and `income`. Always pick the category by name **and** type, and put its **id** in
-  the input file.
-- Read `mapping.md` in this folder for the owner's usual wallets and word-to-category hints. It
-  contains hints only; the live `wallets` and `categories` output wins.
+- Category **names are not unique**: the same name can exist both as `expense` and `income`.
+  Always pick the category by name **and** type, and put its **id** in the input file.
+
+## Preferences (ADR-0015)
+
+`preferences.md` in this folder (gitignored) holds the owner's preferences for this account:
+default and cash wallets, card wallets, words, shops and receipt items to categories, payment
+sources and the joint account, other defaults. Template: `preferences.example.md`.
+
+- Read it from disk at the start of the session. It holds **hints only**: the live `wallets`
+  and `categories` output wins. A hint that names a wallet or category that does not exist (or
+  a category of the wrong type) is ignored; ask instead.
+- If its `Set up for:` email differs from the `whoami` email, say so once and ask whether to use
+  the hints anyway or run the setup for this account.
+- If the file is missing, offer the **guided setup** once ("Chceš nastavit preference? Zabere to
+  pár otázek."). The owner may skip it; then ask for every wallet and category that is not clear.
+- **Updating**: when the owner states a lasting preference ("zapamatuj si", "vždycky", "Rohlík
+  je potraviny") or agrees to remember a choice, update the file right away and say in one line
+  what changed (`Uloženo do preferencí: Rohlík → Potraviny.`). No approval per change. After the
+  owner corrects a wallet or category in a preview, you may ask once whether to remember it; do
+  not insist. Do not record one-off choices without the owner's word.
+- Keep the file short and in the template's structure. Never write account or card numbers,
+  passwords or tokens into it.
+- This rule covers only `preferences.md`. **Never create or edit `CLAUDE.local.md`** (the
+  account lock), also not during the setup.
+
+### Guided setup
+
+Run it when the owner asks ("nastav preference", "projdeme nastavení") or accepts the offer.
+
+1. **Read the account, read-only only**: `whoami`, `wallets`, `categories`. No dry run, no
+   `create`, `delete` or `undo-batch`, no `login` or `logout`. Start the first message with the
+   account line (`Účet: <label> – <email>`; use `?` as the label if the account check fails) so
+   the owner knows which account the preferences describe.
+2. **Ask in one or two short messages** (number the questions so the owner can answer briefly):
+   - the default wallet (when nothing is said about the payment), listing the writable wallets;
+   - the cash wallet;
+   - cards: which card goes to which wallet (nicknames only, never card numbers);
+   - payment sources and a joint account, if any (nicknames, who shares it, which wallet);
+   - words and shops: propose a mapping of the template's word groups to this account's expense
+     and income categories by meaning, as a short list; groups without a fitting category are
+     left out. Ask the owner to correct it and to add their own shops and receipt items;
+   - other defaults (for example how to split receipts), optional.
+3. **Write `preferences.md`** in the template's structure, with `Set up for:` set to the
+   `whoami` email, only real wallet and category names from the live lists, and no placeholders
+   left (drop rows and sections the owner skipped). Then show a short summary of what is in it
+   and say that anything can be changed by saying so.
 
 ## 1. Extract
 
@@ -77,8 +120,8 @@ For every transaction collect:
 | time | receipt, dictation | Optional; leave it out if not known (the CLI uses 12:00). |
 | payee | shop or person | Goes at the start of `note`. Spendee has no payee field. |
 | note | rest of the dictation | `Payee – detail` in the owner's language, for example `Albert – nákup`. |
-| wallet | dictation, payment method, `mapping.md` | Cash payment means the cash wallet. |
-| category | meaning of the purchase, `mapping.md` | Must exist in the live list with the right type. |
+| wallet | dictation, payment method, `preferences.md` | Cash payment means the cash wallet. |
+| category | meaning of the purchase, `preferences.md` | Must exist in the live list with the right type. |
 
 **Ask, never guess**, when any of these is unclear: the amount (also a misread digit on a
 photo), the date, the wallet (more than one writable wallet and no hint), the category (more
@@ -146,7 +189,7 @@ the missing ones.
 
    ```
    Účet: TEST – test@example.com
-   1. 30. 11. 18:30   −189,90 Kč   Groceries   Peněženka   Albert – nákup
+   1. 30. 11. 18:30   −189,90 Kč   <category>   <wallet>   Albert – nákup
    Celkem: −189,90 Kč, 1 transakce. Zapsat? (ano/ne)
    ```
 4. Wait for an explicit yes ("ano", "jo, zapiš", "yes") to **this** preview. Anything else,

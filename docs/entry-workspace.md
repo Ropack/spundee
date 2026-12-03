@@ -9,8 +9,8 @@ need and is isolated from the app-development setup of this repository.
 |---|---|
 | `entry/CLAUDE.md` | Instructions for entry sessions: the account mode and the `Real account:` lock line (ADR-0012; `unlocked` since TREK-38), hard rules (no write without an explicit yes, ledger only through `..\tool\ledger.cmd`, no development work). |
 | `entry/CLAUDE.local.md` | **Owner only, gitignored.** The account mode of this PC: `Mode` (`test` or `real`) and the expected accounts (`userId`, `email`). Template: `entry/CLAUDE.local.example.md`. |
-| `entry/.claude/skills/spendee-entry/SKILL.md` | The entry procedure: extract, duplicate check (±2 days, three groups), dry-run preview, explicit yes, write, batch id, undo. |
-| `entry/mapping.md` | Hints: the owner's usual wallets and Czech words to categories. Editable by the owner. |
+| `entry/.claude/skills/spendee-entry/SKILL.md` | The entry procedure: extract, duplicate check (±2 days, three groups), dry-run preview, explicit yes, write, batch id, undo; preferences and the guided setup. |
+| `entry/preferences.md` | **Gitignored.** Preferences of this PC's Spendee account: default and cash wallets, words and shops to categories, payment sources, other defaults ([Preferences](#preferences)). Template: `entry/preferences.example.md`. |
 | `entry/.claude/settings.json` | Isolation settings (below) and permissions: read-only ledger commands allowed, writes always asked, `login` and `logout` denied. |
 | `entry/.tmp/` | Temporary `create` input files (gitignored). |
 
@@ -23,7 +23,9 @@ need and is isolated from the app-development setup of this repository.
 2. Start a Claude Code session with `entry\` as the folder (desktop app: new session, choose the
    `entry` folder; terminal: `cd entry` then `claude`). For the phone, enable Remote Control on
    that session.
-3. Dictate or send a photo. Claude shows a duplicate report and a preview, writes only after an
+3. On the first run Claude offers the guided setup of `entry/preferences.md` (see
+   [Preferences](#preferences)); it can be skipped.
+4. Dictate or send a photo. Claude shows a duplicate report and a preview, writes only after an
    explicit yes, and reports the batch id. "Vrať to" undoes the batch.
 
 ## Account mode
@@ -56,6 +58,28 @@ assume which account it writes to.
   also in a running session. Claude never runs `login` or `logout` and never creates or edits
   `entry/CLAUDE.local.md`.
 - No local file (a new PC or a fresh clone) means no writes until the owner creates it.
+
+## Preferences
+
+Decided in [ADR-0015](decisions/0015-local-entry-preferences.md). The repository is public and
+every user has their own Spendee account, so committed files in `entry/` hold only generic
+rules. Everything specific to one account lives in `entry/preferences.md` (gitignored):
+
+- **What**: the default wallet, the cash wallet, which card goes to which wallet, payment
+  sources and a joint account (nicknames only, until the TREK-86 registry), words, shops and
+  receipt items to categories, other defaults. The structure is in the committed template
+  `entry/preferences.example.md`, which has placeholders instead of names.
+- **How it is used**: the `spendee-entry` skill reads it at the start of a session. It holds
+  hints only; the live `wallets` and `categories` output wins, and a hint that names something
+  that does not exist is ignored. A `Set up for:` email that differs from `whoami` is pointed out.
+- **Guided setup**: when the file is missing, Claude offers it once ("nastav preference" starts
+  it any time). It reads the account with `whoami`, `wallets` and `categories` only (no write, no
+  dry run, no `login`), asks about wallets, cards, payment sources and the joint account, proposes
+  a mapping of the template's word groups to the account's categories, writes the file and
+  shows a short summary.
+- **Who edits it**: the owner, and Claude whenever the owner states a lasting preference
+  ("zapamatuj si…") or agrees to remember a correction. Claude reports each change in one line;
+  there is no approval per change. `entry/CLAUDE.local.md` (the account lock) stays owner-only.
 
 ## Permissions
 
