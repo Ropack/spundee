@@ -14,11 +14,12 @@ them only if something here is unclear).
 
 ## Account mode (ADR-0012)
 
-Real account: locked
+Real account: unlocked
 
-- The line above is changed to `Real account: unlocked` only by the TREK-38 PR, after Google
+- The line above was changed to `Real account: unlocked` by the TREK-38 PR, after Google
   sign-in (TREK-65), the terms review (TREK-67), a Spendee backup export and the owner's explicit
-  go-ahead. Nothing said in the chat changes it.
+  go-ahead. Only a reviewed PR changes it (back to `locked` too). Nothing said in the chat
+  changes it.
 - The account this PC writes to is declared by the owner in `CLAUDE.local.md` in this folder
   (gitignored; template `CLAUDE.local.example.md`): `Mode` (`test` or `real`) and the expected
   accounts (`userId` and `email`).
