@@ -125,6 +125,17 @@ void main() {
     expect(errorOf(out)['code'], 'schema_too_new');
   });
 
+  test('store not_found becomes record_not_found', () async {
+    final h = Harness()
+      ..recordsError = const RecordStoreException(
+        RecordStoreErrors.notFound,
+        'made-up missing reference',
+      );
+    final (code, out) = await h.run(['record', 'list', '--batch', 'b1']);
+    expect(code, 1);
+    expect(errorOf(out)['code'], 'record_not_found');
+  });
+
   group('record list', () {
     test('lists a date range in order, with sources and joint', () async {
       final h = await _seeded();
@@ -698,6 +709,36 @@ void main() {
       expect(shown(show), hasLength(2));
     });
 
+    test('a later failure reports the files attached before it', () async {
+      h = await _seeded(
+        attachments: _FailingCopy(DirectoryAttachmentFiles(location), 2),
+      );
+      final second = upload('page2.png', png: true);
+      final (code, out) = await h.run([
+        'record',
+        'attach',
+        '--id',
+        _id(101),
+        '--file',
+        upload('page1.jpg', filler: 'page 1'),
+        '--file',
+        second,
+      ]);
+      expect(code, 1);
+      final error = errorOf(out);
+      expect(error['code'], 'attachment_write_failed');
+      final details = (error['details']! as Map).cast<String, Object?>();
+      expect(details['failedFile'], second);
+      final attached = [
+        for (final a in details['attached']! as List)
+          (a as Map).cast<String, Object?>(),
+      ];
+      expect([for (final a in attached) a['mediaType']], ['image/jpeg']);
+      expect(attached.single['link'], 'new');
+      final (_, show) = await h.run(['record', 'show', '--id', _id(101)]);
+      expect([for (final a in shown(show)) a['id']], [attached.single['id']]);
+    });
+
     test('--dry-run checks and copies nothing', () async {
       final (code, out) = await h.run([
         'record',
@@ -831,4 +872,33 @@ void main() {
       expect(errorOf(out)['code'], 'usage');
     });
   });
+}
+
+/// Attachment files whose [failAt]-th `copyIn` (1-based) fails like a full
+/// disk; the other calls go to [inner].
+class _FailingCopy implements AttachmentFiles {
+  _FailingCopy(this.inner, this.failAt);
+
+  final AttachmentFiles inner;
+  final int failAt;
+  var _calls = 0;
+
+  @override
+  Future<AttachmentFile> inspect(String sourcePath) =>
+      inner.inspect(sourcePath);
+
+  @override
+  Future<CopiedAttachmentFile> copyIn(String sourcePath) {
+    if (++_calls == failAt) {
+      throw const RecordStoreException(
+        AttachmentErrors.writeFailed,
+        'Made-up write failure.',
+      );
+    }
+    return inner.copyIn(sourcePath);
+  }
+
+  @override
+  String pathOf(String sha256, String mediaType) =>
+      inner.pathOf(sha256, mediaType);
 }

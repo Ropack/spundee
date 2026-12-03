@@ -148,6 +148,19 @@ void main() {
       expect(File(first.path).readAsBytesSync(), bytes);
     });
 
+    test(
+      'a stored copy of the same size but other content is replaced',
+      () async {
+        final bytes = fakeFile(AttachmentType.pdf);
+        final first = await files.copyIn(upload('a.pdf', bytes));
+        final damaged = [...bytes]..[bytes.length - 1] ^= 0xFF;
+        File(first.path).writeAsBytesSync(damaged);
+        final again = await files.copyIn(upload('b.pdf', bytes));
+        expect(again.alreadyStored, isFalse);
+        expect(File(first.path).readAsBytesSync(), bytes);
+      },
+    );
+
     test('the type comes from the content, not the file name', () async {
       final copied = await files.copyIn(
         upload('photo.jpg', fakeFile(AttachmentType.png)),

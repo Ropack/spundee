@@ -149,7 +149,7 @@ class LedgerCli {
     } on RecordStoreException catch (e) {
       _emit({
         'ok': false,
-        'error': {'code': e.code, 'message': e.message},
+        'error': {'code': _recordErrorCode(e.code), 'message': e.message},
       });
       return 1;
     } on Object catch (e) {
