@@ -75,6 +75,10 @@ small changes* below).
    diff (and runs `/code-review`), then writes a `Review:` comment with the findings and the
    full SHA of the reviewed PR head (`gh pr view <n> --json headRefOid`), and sets the tag to
    `approved` or `changes-requested`. The reviewer does not fix the code.
+   Every PR gets a new reviewer session: never send a PR to an existing reviewer session of
+   another task. A re-review after rework of the same task may reuse that task's reviewer
+   session. This keeps cost attributable per task (the session marks only one task, see
+   *Cost per task*), keeps the context small and keeps each review independent.
 3. **Rework** — on `changes-requested`, a new session takes the task, addresses the relevant
    findings on the same branch, writes a `Rework:` comment (what was fixed, what was declined
    and why) and tags `needs-review` again. Repeat from step 2.
