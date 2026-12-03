@@ -39,9 +39,20 @@ The orchestrator plans and coordinates. It does not implement feature code.
 
 - Every PR is reviewed by a separate reviewer session (see `docs/WORKFLOW.md`, *Review and handoff*),
   unless you skip the review for it.
+- **Start a new reviewer session for every PR.** Never send a PR to an existing reviewer
+  session of another task; only a re-review after rework of the same task may reuse that
+  task's reviewer session. Reason: cost is attributed per task (a session marks one task), the
+  context stays small and each review stays independent.
 - Every review or rework session prompt starts with: "First run
   `dart tool/task_cost.dart mark TREK-<id>`." This counts the session's Claude usage for the
   task (`docs/WORKFLOW.md`, *Cost per task*).
+- Review session brief (pick the model per ADR-0008, usually Sonnet; Opus for complex changes):
+
+  > First run `dart tool/task_cost.dart mark TREK-<id>`. You are the reviewer of PR #<n> for
+  > TREK-<id>. Read the task and its comments (`trekker task show`, `trekker comment list`)
+  > and the diff (`gh pr diff <n>`), and run `/code-review`. Write a `Review:` comment with the
+  > findings and the full head SHA (`gh pr view <n> --json headRefOid`), then tag the task
+  > `approved` or `changes-requested` (replacing `needs-review`). Do not fix code and do not merge.
 - **Decide on review** when a task session hands off its PR (ADR-0013). Read the diff
   (`gh pr diff <n>`). You may skip the review session when the change is very small and/or a
   mistake in it would have low impact (typo or wording fix, small docs tweak, trivial config,
