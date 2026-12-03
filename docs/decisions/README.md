@@ -48,3 +48,4 @@ Not needed for local implementation details that are easy to change and affect o
 | [0011](0011-entry-record-store.md) | Local entry record store for transactions entered through Claude | Accepted |
 | [0012](0012-entry-account-mode.md) | Explicit account mode for the entry workspace | Accepted |
 | [0013](0013-skip-review-for-small-changes.md) | Let the orchestrator skip the separate review for small, low-impact changes | Accepted |
+| [0014](0014-track-claude-usage-cost-per-task.md) | Track Claude usage cost per Trekker task | Accepted |
