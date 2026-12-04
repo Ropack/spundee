@@ -32,7 +32,7 @@ class Harness {
       openRecords: () {
         recordsOpened++;
         if (recordsError != null) throw recordsError!;
-        return records;
+        return recordsOverride ?? records;
       },
       recordsLocation: 'memory:records',
       attachments: attachments ?? _NoAttachmentFiles(),
@@ -49,6 +49,9 @@ class Harness {
 
   /// Thrown by the record store opener when set.
   Object? recordsError;
+
+  /// Returned by the record store opener instead of [records] when set.
+  RecordStore? recordsOverride;
   final MemoryTokenStore store;
   late final LedgerCli cli;
   final lines = <String>[];
