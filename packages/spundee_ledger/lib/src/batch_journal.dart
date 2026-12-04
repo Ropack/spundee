@@ -72,7 +72,8 @@ class BatchRecord {
   /// Account the batch was written to.
   final String userId;
 
-  /// The transactions as the CLI printed them (with `id` and `wallet`).
+  /// The transactions as the CLI printed them (with `id` and `wallet`; a
+  /// transfer with `from` and `to`, each with `id` and `wallet`).
   final List<Map<String, Object?>> transactions;
 
   /// Names of the labels the batch created. `undo-batch` keeps them: other
@@ -84,10 +85,18 @@ class BatchRecord {
   /// When `undo-batch` first deleted the batch, `null` while it is in place.
   DateTime? undoneAt;
 
+  /// The created transactions; both legs of each transfer.
   List<TransactionRef> get refs => [
     for (final t in transactions)
-      TransactionRef(walletId: t['wallet']! as String, id: t['id']! as String),
+      if (t['type'] == 'transfer')
+        for (final side in [t['from'], t['to']])
+          _ref((side! as Map).cast<String, Object?>())
+      else
+        _ref(t),
   ];
+
+  static TransactionRef _ref(Map<String, Object?> t) =>
+      TransactionRef(walletId: t['wallet']! as String, id: t['id']! as String);
 
   Map<String, Object?> toJson() => {
     'batch': batch,

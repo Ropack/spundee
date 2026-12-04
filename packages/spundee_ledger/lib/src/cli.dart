@@ -398,25 +398,30 @@ class LedgerCli {
     );
     final newLabels = labels.created;
     await ledger.check(items, newLabels: newLabels);
+    final byRef = {for (final t in items) t.ref: t};
     final rendered = [
       for (final t in items)
-        {
-          ...view.transaction(
-            LedgerTransaction(
-              id: t.id,
-              walletId: t.walletId,
-              type: 'regular',
-              categoryId: t.categoryId,
-              amount: formatMinor(t.amountMinor),
-              madeAt: t.madeAt,
-              timezoneOffsetSeconds: t.timezoneOffsetSeconds,
-              note: t.note,
+        if (!t.isTransfer)
+          {
+            ...view.transaction(
+              LedgerTransaction(
+                id: t.id,
+                walletId: t.walletId,
+                type: 'regular',
+                categoryId: t.categoryId,
+                amount: formatMinor(t.amountMinor),
+                madeAt: t.madeAt,
+                timezoneOffsetSeconds: t.timezoneOffsetSeconds,
+                note: t.note,
+              ),
+              includeId: !dryRun,
             ),
-            includeId: !dryRun,
-          ),
-          if (t.labelIds.isNotEmpty)
-            'labels': [for (final id in t.labelIds) labels.nameOf(id)],
-        },
+            if (t.labelIds.isNotEmpty)
+              'labels': [for (final id in t.labelIds) labels.nameOf(id)],
+          }
+        // One entry per transfer, rendered from its source leg.
+        else if (t.amountMinor < 0)
+          view.transfer(t, byRef[t.linked]!, includeId: !dryRun),
     ];
     final renderedNewLabels = [for (final l in newLabels) l.name];
     if (!dryRun) {
@@ -497,13 +502,16 @@ class LedgerCli {
         details: missing,
       );
     }
-    _requireSafeToDelete(found);
+    final all = await _withTransferLegs(ledger, found);
+    final otherLegs = all.skip(found.length).toList();
     final dryRun = r.flag('dry-run');
-    if (!dryRun) await ledger.delete(refs);
+    if (!dryRun) await ledger.delete([for (final t in all) t.ref]);
     return {
       'dryRun': dryRun,
-      'count': refs.length,
-      'deleted': [for (final ref in refs) ref.toJson()],
+      'count': all.length,
+      'deleted': [for (final t in all) t.ref.toJson()],
+      if (otherLegs.isNotEmpty)
+        'otherTransferLegs': [for (final t in otherLegs) view.transaction(t)],
     };
   }
 
@@ -523,18 +531,20 @@ class LedgerCli {
     final record = await _record(batch, ledger);
     final txs = await ledger.find(record.refs);
     final found = {for (final t in txs) t.id};
-    _requireSafeToDelete(txs);
+    // A batch holds both legs of its transfers; a leg whose other leg is
+    // gone is refused.
+    final all = await _withTransferLegs(ledger, txs);
     final dryRun = r.flag('dry-run');
     if (!dryRun) {
-      if (txs.isNotEmpty) await ledger.delete([for (final t in txs) t.ref]);
+      if (all.isNotEmpty) await ledger.delete([for (final t in all) t.ref]);
       record.undoneAt ??= _clock().toUtc();
       await journal.save(record);
     }
     return {
       'dryRun': dryRun,
       'batch': batch,
-      'count': txs.length,
-      'deleted': [for (final t in txs) view.transaction(t)],
+      'count': all.length,
+      'deleted': [for (final t in all) view.transaction(t)],
       'alreadyGone': [
         for (final ref in record.refs)
           if (!found.contains(ref.id)) ref.toJson(),
@@ -598,11 +608,48 @@ class LedgerCli {
     if (unsafe.isNotEmpty) {
       throw LedgerException(
         'unsafe_delete',
-        'Only regular transactions with modelVersion 1 can be deleted; '
-            'nothing was deleted.',
+        'Only regular transactions and transfers between two wallets, with '
+            'modelVersion 1, can be deleted; nothing was deleted.',
         details: unsafe,
       );
     }
+  }
+
+  /// [transactions] followed by the other legs of their transfers that are
+  /// not in the list yet. Refuses (nothing is deleted) when a transaction
+  /// may not be deleted, or when a transfer leg's other leg is missing or
+  /// does not link back: deleting one leg alone would leave the other
+  /// behind as a one-way transfer (ADR-0017).
+  static Future<List<LedgerTransaction>> _withTransferLegs(
+    LedgerAdapter ledger,
+    List<LedgerTransaction> transactions,
+  ) async {
+    _requireSafeToDelete(transactions);
+    final byRef = {for (final t in transactions) t.ref: t};
+    final wanted = {
+      for (final t in transactions)
+        if (t.isTransfer && !byRef.containsKey(t.linked)) t.linked!,
+    }.toList();
+    final others = await ledger.find(wanted);
+    _requireSafeToDelete(others);
+    for (final t in others) {
+      byRef[t.ref] = t;
+    }
+    final unpaired = [
+      for (final t in byRef.values)
+        if (t.isTransfer && byRef[t.linked]?.linked != t.ref)
+          {...t.ref.toJson(), 'linked': t.linked!.toJson()},
+    ];
+    if (unpaired.isNotEmpty) {
+      throw LedgerException(
+        'unpaired_transfer',
+        'A transfer leg can be deleted only together with its other leg, '
+            'which is missing or does not link back; nothing was deleted. '
+            'Delete it in the Spendee app.',
+        details: unpaired,
+      );
+    }
+    return [...transactions, ...others];
   }
 
   /// Whether any transaction of the create input has a `labels` field.
@@ -653,7 +700,12 @@ class LedgerCli {
     final errors = <Map<String, Object?>>[];
     for (var i = 0; i < list.length; i++) {
       try {
-        result.add(_parseOne(list[i], view, labels, walletRef, newId));
+        final item = list[i];
+        result.addAll(
+          item is Map && item['type'] == 'transfer'
+              ? _parseTransfer(item, view, newId)
+              : [_parseOne(item, view, labels, walletRef, newId)],
+        );
       } on LedgerException catch (e) {
         errors.add({'index': i, ...e.toJson()});
       }
@@ -680,6 +732,7 @@ class LedgerCli {
       throw LedgerException('invalid_input', 'Transaction must be an object.');
     }
     _onlyKeys(item, const {
+      'type',
       'wallet',
       'category',
       'amount',
@@ -688,6 +741,12 @@ class LedgerCli {
       'note',
       'labels',
     }, 'transaction');
+    if (item['type'] case final type? when type != 'regular') {
+      throw LedgerException(
+        'invalid_input',
+        '"type" must be "regular" (default) or "transfer".',
+      );
+    }
     final walletRef = item['wallet'] ?? defaultWallet;
     if (walletRef is! String) {
       throw LedgerException(
@@ -710,36 +769,12 @@ class LedgerCli {
       );
     }
     final category = view.category(categoryRef);
-    if (!item.containsKey('amount')) {
-      throw LedgerException('missing_field', '"amount" is required.');
-    }
-    final magnitude = parseAmountMinor(item['amount']);
-    if (magnitude <= 0) {
-      throw LedgerException(
-        'invalid_amount',
-        '"amount" must be positive; the sign comes from the category type.',
-      );
-    }
-    final dateText = item['date'];
-    if (dateText is! String) {
-      throw LedgerException(
-        'missing_field',
-        '"date" (YYYY-MM-DD) is required.',
-      );
-    }
-    final date = LocalDate.parse(dateText);
-    final timeText = item['time'];
-    if (timeText != null && timeText is! String) {
-      throw LedgerException('invalid_time', '"time" must be a string HH:mm.');
-    }
-    final (hour, minute) = timeText == null
-        ? _defaultTime
-        : parseLocalTime(timeText as String);
-    final madeAt = pragueToUtc(date.year, date.month, date.day, hour, minute);
-    final note = item['note'];
-    if (note != null && note is! String) {
-      throw LedgerException('invalid_input', '"note" must be a string.');
-    }
+    final magnitude = _parseMagnitude(
+      item,
+      'the sign comes from the category type',
+    );
+    final madeAt = _parseMadeAt(item);
+    final note = _parseNote(item);
     final labelRefs = item['labels'] ?? const <Object?>[];
     if (labelRefs is! List || labelRefs.any((l) => l is! String)) {
       throw LedgerException(
@@ -757,9 +792,125 @@ class LedgerCli {
       amountMinor: category.isExpense ? -magnitude : magnitude,
       madeAt: madeAt,
       timezoneOffsetSeconds: pragueOffsetSeconds(madeAt),
-      note: (note as String?)?.trim(),
+      note: note,
       labelIds: labelIds,
     );
+  }
+
+  /// A transfer between two wallets of the account: its two legs, the
+  /// source leg (negative amount) first.
+  List<NewTransaction> _parseTransfer(
+    Map<Object?, Object?> item,
+    _View view,
+    String Function() newId,
+  ) {
+    if (item.containsKey('labels') || item.containsKey('category')) {
+      throw LedgerException(
+        'invalid_input',
+        'A transfer has no category and no labels in Spendee.',
+      );
+    }
+    _onlyKeys(item, const {
+      'type',
+      'from',
+      'to',
+      'amount',
+      'date',
+      'time',
+      'note',
+    }, 'transfer');
+    LedgerWallet walletOf(String field) {
+      final ref = item[field];
+      if (ref is! String) {
+        throw LedgerException(
+          'missing_field',
+          '"$field" (wallet id or name) is required for a transfer.',
+        );
+      }
+      final wallet = view.wallet(ref);
+      if (!wallet.writable) {
+        throw LedgerException(
+          'wallet_read_only',
+          'Wallet "${wallet.name}" does not accept new transactions.',
+        );
+      }
+      return wallet;
+    }
+
+    final from = walletOf('from');
+    final to = walletOf('to');
+    if (from.id == to.id) {
+      throw LedgerException(
+        'invalid_transfer',
+        '"from" and "to" are the same wallet.',
+      );
+    }
+    if (from.currency != to.currency) {
+      throw LedgerException(
+        'currency_mismatch',
+        'Transfers between wallets with different currencies '
+            '(${from.currency}, ${to.currency}) are not supported.',
+      );
+    }
+    final magnitude = _parseMagnitude(item, 'the transfer goes from "from"');
+    final madeAt = _parseMadeAt(item);
+    final note = _parseNote(item);
+    final out = TransactionRef(walletId: from.id, id: newId());
+    final into = TransactionRef(walletId: to.id, id: newId());
+    NewTransaction leg(TransactionRef ref, TransactionRef other, int amount) =>
+        NewTransaction(
+          id: ref.id,
+          walletId: ref.walletId,
+          categoryId: null,
+          amountMinor: amount,
+          madeAt: madeAt,
+          timezoneOffsetSeconds: pragueOffsetSeconds(madeAt),
+          note: note,
+          linked: other,
+        );
+    return [leg(out, into, -magnitude), leg(into, out, magnitude)];
+  }
+
+  static int _parseMagnitude(Map<Object?, Object?> item, String sign) {
+    if (!item.containsKey('amount')) {
+      throw LedgerException('missing_field', '"amount" is required.');
+    }
+    final magnitude = parseAmountMinor(item['amount']);
+    if (magnitude <= 0) {
+      throw LedgerException(
+        'invalid_amount',
+        '"amount" must be positive; $sign.',
+      );
+    }
+    return magnitude;
+  }
+
+  /// The UTC instant of `date` and optional `time` (Europe/Prague).
+  static DateTime _parseMadeAt(Map<Object?, Object?> item) {
+    final dateText = item['date'];
+    if (dateText is! String) {
+      throw LedgerException(
+        'missing_field',
+        '"date" (YYYY-MM-DD) is required.',
+      );
+    }
+    final date = LocalDate.parse(dateText);
+    final timeText = item['time'];
+    if (timeText != null && timeText is! String) {
+      throw LedgerException('invalid_time', '"time" must be a string HH:mm.');
+    }
+    final (hour, minute) = timeText == null
+        ? _defaultTime
+        : parseLocalTime(timeText as String);
+    return pragueToUtc(date.year, date.month, date.day, hour, minute);
+  }
+
+  static String? _parseNote(Map<Object?, Object?> item) {
+    final note = item['note'];
+    if (note != null && note is! String) {
+      throw LedgerException('invalid_input', '"note" must be a string.');
+    }
+    return (note as String?)?.trim();
   }
 
   String _newBatchId() {
@@ -865,8 +1016,47 @@ class _View {
       'time': time,
       'madeAt': t.madeAt.toUtc().toIso8601String(),
       if (t.note != null && t.note!.isNotEmpty) 'note': t.note,
+      if (t.isTransfer)
+        'transfer': {
+          'direction': t.amount.startsWith('-') ? 'out' : 'in',
+          if (t.linked case final other?) ...{
+            'otherWallet': other.walletId,
+            'otherWalletName': ?_walletName(other.walletId),
+            'otherId': other.id,
+          },
+        },
     };
   }
+
+  /// One transfer to create, from its source leg [out] and target leg
+  /// [into]: shown as one entry, not as an expense plus an income.
+  Map<String, Object?> transfer(
+    NewTransaction out,
+    NewTransaction into, {
+    bool includeId = true,
+  }) {
+    final wallet = wallets.where((w) => w.id == out.walletId).firstOrNull;
+    final (date, time) = formatLocal(out.madeAt, out.timezoneOffsetSeconds);
+    Map<String, Object?> side(NewTransaction leg) => {
+      if (includeId) 'id': leg.id,
+      'wallet': leg.walletId,
+      'walletName': ?_walletName(leg.walletId),
+    };
+    return {
+      'type': 'transfer',
+      'from': side(out),
+      'to': side(into),
+      'amount': formatMinor(into.amountMinor),
+      'currency': wallet?.currency,
+      'date': date,
+      'time': time,
+      'madeAt': out.madeAt.toUtc().toIso8601String(),
+      if (out.note != null && out.note!.isNotEmpty) 'note': out.note,
+    };
+  }
+
+  String? _walletName(String id) =>
+      wallets.where((w) => w.id == id).firstOrNull?.name;
 
   static T _resolve<T>(
     String ref,
@@ -1014,9 +1204,10 @@ ledger <command> [options] [--pretty]
   list --batch B                    current state of one created batch
   batches [--limit N]               recently created batches (local journal)
   create --file F|- [--wallet W] [--batch B] [--new-label L ...]
-         [--dry-run]                create transactions from JSON; L is a
-                                    new label the input may use
+         [--dry-run]                create transactions and transfers from
+                                    JSON; L is a new label the input may use
   delete --wallet W --id T [--id T2 ...] [--dry-run]
+                                    a transfer leg takes its other leg along
   undo-batch --batch B [--dry-run]  delete the transactions of a batch
   record list --from D --to D | --batch B [--source S] [--joint]
               [--status X] [--deleted]

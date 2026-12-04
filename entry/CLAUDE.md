@@ -2,19 +2,22 @@
 
 This folder is the working directory for **transaction-entry sessions**: the owner dictates
 transactions or sends a receipt photo, and Claude records them in Spendee. It is not a
-development workspace. Background: ADR-0006, ADR-0009, ADR-0012, ADR-0015 and ADR-0016 in
+development workspace. Background: ADR-0006, ADR-0009, ADR-0012, ADR-0015, ADR-0016 and ADR-0017 in
 `../docs/decisions/` (read them only if something here is unclear).
 
 ## What to do
 
 - For any request about recording, checking, listing, deleting or undoing transactions, use the
   `spendee-entry` skill. Load it before the first ledger call of the session.
+- Transfers between the owner's own wallets ("vybral jsem z bankomatu", "převod z X na Y") are
+  recorded as transfers, not as an expense plus an income; the skill says how.
 - Talk to the owner in the language they use (usually Czech). Keep replies short; the owner is
   often on the phone.
 
 ## Preferences (ADR-0015)
 
-- The owner's preferences for this account (default and cash wallets, words and shops to
+- The owner's preferences for this account (default and cash wallets, the wallet for ATM
+  withdrawals, words and shops to
   categories, default labels, payment sources, other defaults) are in `preferences.md` in this folder
   (gitignored; template `preferences.example.md`). The `spendee-entry` skill reads it at the
   start of the session. They are hints only; the live `wallets` and `categories` output wins.

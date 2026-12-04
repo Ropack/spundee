@@ -128,6 +128,7 @@ class SpendeeLedger implements LedgerAdapter {
       );
     }
     final walletsById = {for (final w in await wallets()) w.id: w};
+    _checkTransfers(transactions, walletsById);
     // `usdExchangeRate` is units of the currency per 1 USD; the web app
     // stores its reciprocal and divides the amount by it.
     final perUsd = <String, String>{};
@@ -143,6 +144,57 @@ class SpendeeLedger implements LedgerAdapter {
       perUsd[wallet.currency] ??= await _usdRate(wallet.currency);
     }
     return {for (final w in walletsById.values) w.id: ?perUsd[w.currency]};
+  }
+
+  /// Both legs of every transfer are in [transactions] and name each other,
+  /// in two different wallets of the same currency, with opposite amounts,
+  /// the same time, no category and no labels.
+  static void _checkTransfers(
+    List<NewTransaction> transactions,
+    Map<String, LedgerWallet> walletsById,
+  ) {
+    final byRef = {for (final tx in transactions) tx.ref: tx};
+    for (final tx in transactions) {
+      if (!tx.isTransfer) {
+        if (tx.categoryId == null) {
+          throw LedgerException(
+            'invalid_transaction',
+            'Transaction ${tx.id} has no category.',
+          );
+        }
+        continue;
+      }
+      final other = byRef[tx.linked];
+      String? problem;
+      if (other == null || other.linked != tx.ref) {
+        problem = 'its other leg is not in the same batch';
+      } else if (tx.walletId == other.walletId) {
+        problem = 'both legs are in the same wallet';
+      } else if (tx.amountMinor + other.amountMinor != 0 ||
+          tx.amountMinor == 0) {
+        problem = 'the legs do not have opposite amounts';
+      } else if (tx.madeAt != other.madeAt) {
+        problem = 'the legs have different times';
+      } else if (tx.categoryId != null || tx.labelIds.isNotEmpty) {
+        problem = 'a transfer has no category and no labels';
+      } else {
+        final from = walletsById[tx.walletId]?.currency;
+        final to = walletsById[other.walletId]?.currency;
+        if (from != null && to != null && from != to) {
+          throw LedgerException(
+            'currency_mismatch',
+            'Transfers between wallets with different currencies '
+                '($from, $to) are not supported.',
+          );
+        }
+      }
+      if (problem != null) {
+        throw LedgerException(
+          'invalid_transfer',
+          'Transfer leg ${tx.id}: $problem.',
+        );
+      }
+    }
   }
 
   @override
@@ -175,10 +227,20 @@ class SpendeeLedger implements LedgerAdapter {
     for (final tx in transactions) {
       final perUsd = rateByWallet[tx.walletId]!;
       final amount = formatMinor(tx.amountMinor);
+      final linked = tx.linked;
       final fields = <String, Object?>{
-        'type': 'regular',
-        'category': tx.categoryId,
-        if (tx.note != null && tx.note!.isNotEmpty) 'note': tx.note,
+        if (linked == null) ...{
+          'type': 'regular',
+          'category': tx.categoryId,
+          if (tx.note != null && tx.note!.isNotEmpty) 'note': tx.note,
+        } else ...{
+          // Like the web app's `saveTransfer`: each leg points to the other;
+          // no category, no `targetWallet` (only on recurring templates) and
+          // the note is always written, empty if there is none.
+          'type': 'transfer',
+          'note': tx.note ?? '',
+          'linkedTransactionPath': _txPath(linked.walletId, linked.id),
+        },
         'amount': amount,
         'usdValue': {
           'exchangeRate': reciprocal(perUsd),
@@ -230,7 +292,8 @@ class SpendeeLedger implements LedgerAdapter {
         LedgerTransaction(
           id: tx.id,
           walletId: tx.walletId,
-          type: 'regular',
+          type: linked == null ? 'regular' : 'transfer',
+          linked: linked,
           categoryId: tx.categoryId,
           amount: amount,
           madeAt: tx.madeAt.toUtc(),
@@ -366,6 +429,7 @@ LedgerTransaction _transactionFrom(Map<String, Object?> doc) {
       f['madeAt'] as DateTime? ?? DateTime.fromMillisecondsSinceEpoch(0);
   final walletId = path is Map ? path['wallet'] as String? : null;
   return LedgerTransaction(
+    linked: _linkedFrom(f['linkedTransactionPath']),
     id: _idOf(doc),
     walletId:
         walletId ?? (doc['name'] as String).split('/').reversed.elementAt(2),
@@ -378,6 +442,22 @@ LedgerTransaction _transactionFrom(Map<String, Object?> doc) {
     note: f['note'] as String?,
     modelVersion: f['modelVersion'] as int?,
   );
+}
+
+/// The transaction a `linkedTransactionPath`
+/// (`users/{u}/wallets/{w}/transactions/{t}`) names, `null` if absent or of
+/// another shape.
+TransactionRef? _linkedFrom(Object? path) {
+  if (path is! String) return null;
+  final parts = path.split('/');
+  if (parts.length != 6 ||
+      parts[0] != 'users' ||
+      parts[2] != 'wallets' ||
+      parts[4] != 'transactions' ||
+      parts.any((p) => p.isEmpty)) {
+    return null;
+  }
+  return TransactionRef(walletId: parts[3], id: parts[5]);
 }
 
 /// Firestore accepts at most 500 writes in one commit.

@@ -185,8 +185,26 @@ Observed document of a transaction created in the web app:
 - Optional: `reminder`. A transaction with `repeat` is stored as a template in
   `transactionTemplates` with `startDate`, `startDateTimezone`, `startDateTimezoneOffset`,
   `endDate` instead of `madeAt`.
-- Transfers: `type: "transfer"` with `linkedTransactionPath` (path of the other side) and
-  `targetWallet`; no category.
+- **Transfers** between two wallets of the account: two transaction documents, one per wallet,
+  both `type: "transfer"`, without `category`. Each has `linkedTransactionPath` = the path of
+  the other leg without the database prefix (`users/{u}/wallets/{w}/transactions/{t}`). The
+  source leg's `amount` is negative, the target leg's positive (the client passes the absolute
+  amount with category type `expense` or `income`, which flips the sign). `note` is always
+  written, as `""` when there is none (`removeEmpty` drops only `undefined`, and `saveTransfer`
+  passes `note || ""`). The rest is the regular shape: `usdValue` per leg in its wallet's
+  currency, `madeAt` with `madeAtTimezone`/`madeAtTimezoneOffset`, `path`, `author`,
+  `modelVersion: 1`, `updatedAt`. `targetWallet` is written only on recurring transfer
+  templates (`transactionTemplates`), never on a transaction; the app derives the other wallet
+  from `linkedTransactionPath`. A transfer without `linkedTransactionPath` is a one-way
+  transfer (money to or from outside Spendee). Labels are never saved on a transfer
+  (`if (labels && type !== "transfer")`). Between wallets of different currencies each leg
+  gets `customCurrencyValue` and the amount is converted (not supported by the ledger CLI).
+  The web app writes each leg in its **own** commit (`saveTransfer` calls
+  `saveTransactionOrTemplate` twice without a shared batch); when the owner deletes a transfer
+  it deletes the linked leg too (`removeTransferLinkedTransaction`). Read from the web app's
+  public bundle on 2026-12-04 (TREK-99; functions `saveTransfer`, `saveTransactionOrTemplate`,
+  `addMadeAt`, `removeEmpty`, `mapTransaction`); no test data was written. The ledger CLI writes
+  both legs in one commit (ADR-0017). The first REST write is checked by the owner in Spendee.
 - Labels (tags): label `users/{u}/labels/{labelId}` =
   `{text, path{user, label}, modelVersion: 1, updatedAt}`. Link document
   `.../transactions/{t}/transactionLabels/{linkId}` =
@@ -373,11 +391,12 @@ create, read back); the created transaction was visible in the web app.
 TREK-69 turned this into a Dart client and the `ledger` CLI
 ([`packages/spundee_ledger`](../../packages/spundee_ledger/README.md)), used by Claude chat
 entry sessions (ADR-0006). It reads wallets, categories, labels and transactions (`runQuery` on
-`madeAt` per wallet), creates transactions with their labels in one commit and deletes them
-with their label links. The first REST write of labels (`create` with labels) is checked by the
-owner in the web app (TREK-98).
+`madeAt` per wallet), creates transactions with their labels and transfers (both legs) in one
+commit and deletes them with their label links (both legs of a transfer together). The first
+REST write of labels (`create` with labels, TREK-98) and of a transfer (TREK-99) is checked by
+the owner in the web app.
 
 ## Open points (follow-up tasks)
 
-- Update, the content of `deletedDocuments`, transfers, recurring templates, incremental query on `updatedAt` and paging over a large history: TREK-66.
+- Update, the content of `deletedDocuments`, recurring templates, incremental query on `updatedAt` and paging over a large history: TREK-66.
 - Terms of service review: done in TREK-67, see [Terms of Use review](#terms-of-use-review).

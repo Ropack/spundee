@@ -106,8 +106,13 @@ void main() {
 
     test('reads wallets and categories', () async {
       final wallets = await ledger.wallets();
-      expect(wallets.map((w) => w.name), ['Hotovost', 'Bank']);
-      expect(wallets.map((w) => w.writable), [true, false]);
+      expect(wallets.map((w) => w.name), [
+        'Hotovost',
+        'Bank',
+        'Spořicí',
+        'Euro',
+      ]);
+      expect(wallets.map((w) => w.writable), [true, false, true, true]);
       final categories = await ledger.categories();
       expect(categories.first.name, 'Jídlo a pití');
       expect(categories.first.image, 2);
@@ -123,7 +128,7 @@ void main() {
         from: DateTime.utc(2026, 11, 28, 23),
         to: DateTime.utc(2026, 11, 30, 23),
       );
-      expect(fake.queries, hasLength(2), reason: 'one query per wallet');
+      expect(fake.queries, hasLength(4), reason: 'one query per wallet');
       expect(
         fake.queries.first.url.path,
         endsWith('/users/user-1/wallets/wallet-cash:runQuery'),

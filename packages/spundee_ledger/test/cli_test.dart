@@ -197,6 +197,8 @@ void main() {
     expect(listOf(wallets, 'wallets').map((w) => w['name']), [
       'Hotovost',
       'Bank',
+      'Spořicí',
+      'Euro',
     ]);
     final (_, active) = await h.run(['categories']);
     expect(listOf(active, 'categories'), hasLength(2));

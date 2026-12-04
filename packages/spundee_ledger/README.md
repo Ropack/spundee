@@ -61,9 +61,9 @@ given by **id or by name** (case-insensitive, must be unique; only active catego
 | `list --from D --to D [--wallet W]` | `transactions: [Transaction]`, both days inclusive, sorted by time |
 | `list --batch B` | Current state of a created batch: `status`, `undoneAt` (if undone), `transactions` that still exist, `missing` refs |
 | `batches [--limit N]` | Recent batches from the journal (default 20, newest first), each with `status` |
-| `create --file F [--wallet W] [--batch B] [--new-label L ...] [--dry-run]` | `batch`, `transactions: [Transaction]`, `newLabels: [name]` (only when labels are created), see [Labels](#labels) |
-| `delete --wallet W --id T [--id T2 ...] [--dry-run]` | `deleted: [{wallet, id}]`; all ids must exist and be safe to delete. Label links go too. |
-| `undo-batch --batch B [--dry-run]` | `deleted: [Transaction]`, `alreadyGone: [{wallet, id}]`. Label links go too; labels stay. |
+| `create --file F [--wallet W] [--batch B] [--new-label L ...] [--dry-run]` | `batch`, `transactions: [Transaction \| Transfer]`, `newLabels: [name]` (only when labels are created), see [Labels](#labels) and [Transfers](#transfers) |
+| `delete --wallet W --id T [--id T2 ...] [--dry-run]` | `deleted: [{wallet, id}]`; all ids must exist and be safe to delete. Label links go too. A transfer leg takes its other leg along: `otherTransferLegs: [Transaction]` lists the added legs. |
+| `undo-batch --batch B [--dry-run]` | `deleted: [Transaction]` (both legs of each transfer), `alreadyGone: [{wallet, id}]`. Label links go too; labels stay. |
 | `record list --from D --to D [filters]` | Entry records in a date range, see [Entry records](#entry-records) |
 | `record list --batch B [filters]` | Entry records of one batch |
 | `record show --id R`, `record show --transaction T` | `record: Record` with `attachments` |
@@ -83,6 +83,9 @@ given by **id or by name** (case-insensitive, must be unique; only active catego
 `amount` is a decimal string in the wallet currency, negative for expenses. `type` is `regular`
 or `transfer` (transfers have no category). `note` is left out when empty. Dry runs have no `id`.
 `create` adds `labels: [name]` to transactions that have labels (`list` does not read labels).
+A transfer leg (in `list`, `list --batch`, `undo-batch` and `otherTransferLegs`) adds
+`transfer: {direction: out|in, otherWallet, otherWalletName, otherId}`; `create` shows a
+transfer as one **Transfer** entry instead, see [Transfers](#transfers).
 
 ### create input
 
@@ -107,13 +110,50 @@ or a JSON array of transactions, or a single transaction object. Fields per tran
 | `note` | no | Text; leading/trailing spaces are trimmed |
 | `wallet` | no* | Wallet id or name; *required unless given at the top level or with `--wallet` |
 | `labels` | no | Array of label ids or names, see [Labels](#labels) |
+| `type` | no | `regular` (default) or `transfer`, see [Transfers](#transfers) |
 
 Unknown fields are an error (Spendee has no payee field; put the payee in `note`). All items are
 validated first (including the wallet currency's exchange rate, also in a dry run); if any is
 invalid, nothing is written and `error.details` lists `[{index, code, message}]` for every
 invalid item. A valid batch is written in **one atomic
-commit** (at most 400 transactions). Bank wallets (`writable: false`) are refused. Foreign
-currency amounts, transfers and recurring transactions are not supported yet.
+commit** (at most 400 transactions; a transfer counts as two). Bank wallets
+(`writable: false`) are refused. Foreign currency amounts and recurring transactions are not
+supported yet.
+
+### Transfers
+
+A transfer moves money between two wallets of the account (for example a cash withdrawal from
+an account wallet to the cash wallet). In the input it is an item with `"type": "transfer"`,
+in the same list as regular transactions:
+
+```json
+{"type": "transfer", "from": "Účet", "to": "Peněženka", "amount": 2000, "date": "2026-12-04",
+ "time": "10:15", "note": "Bankomat"}
+```
+
+| Field | Required | Meaning |
+|---|---|---|
+| `type` | yes | `transfer` |
+| `from`, `to` | yes | Wallet ids or names; two different writable wallets with the **same currency** (otherwise `invalid_transfer`, `wallet_read_only` or `currency_mismatch`) |
+| `amount` | yes | Positive; it leaves `from` and arrives in `to` |
+| `date`, `time`, `note` | | As for transactions |
+
+A transfer has no category and no labels (the web app does not attach labels to transfers);
+`category`, `labels` and `wallet` are refused. `create` writes two documents, one leg per
+wallet, in the batch's single commit (the web app's shape, see
+[ADR-0017](../../docs/decisions/0017-transfers-in-entry.md)): `type: transfer`, amount
+`-X` in `from` and `X` in `to`, each with `linkedTransactionPath` naming the other leg. The
+output and the journal show the transfer as **one** entry:
+
+```json
+{"type": "transfer", "from": {"id": "1c2d...", "wallet": "f40c...", "walletName": "Účet"},
+ "to": {"id": "9a8b...", "wallet": "77e1...", "walletName": "Peněženka"}, "amount": "2000",
+ "currency": "CZK", "date": "2026-12-04", "time": "10:15", "madeAt": "2026-12-04T09:15:00.000Z",
+ "note": "Bankomat"}
+```
+
+`delete` and `undo-batch` delete both legs together. A leg whose other leg is missing or does not
+link back is refused with `unpaired_transfer` (delete it in the Spendee app).
 
 ### Labels
 
@@ -275,11 +315,13 @@ file stays: other records may share it, and backups keep it.
 
 ### Delete safety
 
-`delete` and `undo-batch` delete only regular transactions in the known document shape
-(`type: regular`, `modelVersion: 1`). Otherwise they fail with `unsafe_delete` and delete
-nothing; `error.details` lists `[{wallet, id, type, modelVersion}]`. Deleting one side of a
-transfer would orphan the other side, and an unknown shape means Spendee changed its schema
-(ADR-0005: fail safe).
+`delete` and `undo-batch` delete only regular transactions and transfers between two wallets
+in the known document shape (`type: regular` or `type: transfer` with `linkedTransactionPath`,
+`modelVersion: 1`). Otherwise they fail with `unsafe_delete` and delete nothing;
+`error.details` lists `[{wallet, id, type, modelVersion}]`. A transfer without
+`linkedTransactionPath` moved money in or out of Spendee and is left to the app; an unknown
+shape means Spendee changed its schema (ADR-0005: fail safe). Both legs of a transfer are
+always deleted together (see [Transfers](#transfers)).
 
 ### Error codes
 
@@ -288,7 +330,8 @@ transfer would orphan the other side, and an unknown shape means Spendee changed
 `file_read_failed`, `invalid_json`, `invalid_input`, `unknown_field`, `missing_field`, `invalid_amount`,
 `invalid_date`, `invalid_time`, `invalid_range`, `invalid_batch`, `batch_exists`,
 `unknown_wallet`, `ambiguous_wallet`, `unknown_category`, `ambiguous_category`,
-`unknown_label`, `ambiguous_label`, `invalid_label`,
+`unknown_label`, `ambiguous_label`, `invalid_label`, `invalid_transfer`, `currency_mismatch`,
+`unpaired_transfer`,
 `wallet_read_only`, `not_found`, `unsafe_delete`, `unknown_batch`, `wrong_account`,
 `journal_write_failed`, `journal_corrupt`, `batch_too_large`,
 `unknown_currency`, `invalid_decimal`, `read_failed`, `query_failed`, `write_failed`

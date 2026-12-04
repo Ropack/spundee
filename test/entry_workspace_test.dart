@@ -185,4 +185,17 @@ void main() {
     final text = skill.readAsStringSync().replaceAll('\r\n', '\n');
     expect(text, startsWith('---\nname: spendee-entry\n'));
   });
+
+  test('entry/ knows transfers between own wallets (ADR-0017)', () {
+    final skill = File('entry/.claude/skills/spendee-entry/SKILL.md')
+        .readAsStringSync();
+    expect(skill, contains('### Transfers (ADR-0017)'));
+    expect(skill, contains('"type": "transfer"'));
+    expect(skill, contains('unpaired_transfer'));
+    expect(
+      File('entry/preferences.example.md').readAsStringSync(),
+      contains('ATM withdrawal'),
+      reason: 'The template names the wallet ATM withdrawals come from',
+    );
+  });
 }
