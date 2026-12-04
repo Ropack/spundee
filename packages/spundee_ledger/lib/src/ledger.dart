@@ -145,6 +145,16 @@ class TransactionRef {
   final String id;
 
   Map<String, Object?> toJson() => {'wallet': walletId, 'id': id};
+
+  @override
+  bool operator ==(Object other) =>
+      other is TransactionRef && other.walletId == walletId && other.id == id;
+
+  @override
+  int get hashCode => Object.hash(walletId, id);
+
+  @override
+  String toString() => '$walletId/$id';
 }
 
 /// A stored transaction.
@@ -159,6 +169,7 @@ class LedgerTransaction {
     this.categoryId,
     this.note,
     this.modelVersion,
+    this.linked,
   });
 
   final String id;
@@ -166,6 +177,11 @@ class LedgerTransaction {
 
   /// `regular` or `transfer`.
   final String type;
+
+  /// The other leg of a transfer between two wallets of the account, `null`
+  /// for regular transactions and for one-way transfers (money moved to or
+  /// from outside Spendee).
+  final TransactionRef? linked;
   final String? categoryId;
 
   /// Signed decimal string in the wallet currency, as stored by the backend
@@ -182,15 +198,26 @@ class LedgerTransaction {
   /// Document schema version reported by the backend (`null` if absent).
   final int? modelVersion;
 
-  /// Whether this tool may delete the transaction: only regular
-  /// transactions in the known document shape (ADR-0005: fail safe on
-  /// unknown shapes; deleting one side of a transfer would orphan the other).
-  bool get safeToDelete => type == 'regular' && modelVersion == 1;
+  bool get isTransfer => type == 'transfer';
+
+  /// Whether this tool may delete the transaction: regular transactions and
+  /// legs of a transfer between two wallets, in the known document shape
+  /// (ADR-0005: fail safe on unknown shapes). A transfer leg is deleted only
+  /// together with its linked leg (ADR-0017); the CLI checks the pair.
+  bool get safeToDelete =>
+      modelVersion == 1 &&
+      (type == 'regular' || (type == 'transfer' && linked != null));
 
   TransactionRef get ref => TransactionRef(walletId: walletId, id: id);
 }
 
-/// A transaction to create.
+/// A transaction to create: a regular transaction, or one leg of a transfer
+/// between two wallets of the account.
+///
+/// A transfer is two [NewTransaction]s in the same [LedgerAdapter.create]
+/// call that name each other in [linked]: the leg of the source wallet with
+/// a negative amount and the leg of the target wallet with the same positive
+/// amount, both without a category and without labels.
 class NewTransaction {
   const NewTransaction({
     required this.id,
@@ -201,13 +228,23 @@ class NewTransaction {
     required this.timezoneOffsetSeconds,
     this.note,
     this.labelIds = const [],
+    this.linked,
   });
 
   /// Client-generated id (see [LedgerAdapter.newId]), known
   /// before the write so the batch journal can record it first.
   final String id;
   final String walletId;
-  final String categoryId;
+
+  /// The category of a regular transaction; `null` for a transfer leg.
+  final String? categoryId;
+
+  /// The other leg, for a transfer leg; `null` for a regular transaction.
+  final TransactionRef? linked;
+
+  bool get isTransfer => linked != null;
+
+  TransactionRef get ref => TransactionRef(walletId: walletId, id: id);
 
   /// Signed amount in minor units (1/100) of the wallet currency, negative
   /// for expenses.
@@ -272,6 +309,7 @@ abstract interface class LedgerAdapter {
   });
 
   /// Deletes all [refs], with the links to their labels, atomically. Fails
-  /// if any of them does not exist. Labels themselves are kept.
+  /// if any of them does not exist. Labels themselves are kept. The caller
+  /// passes both legs of a transfer.
   Future<void> delete(List<TransactionRef> refs);
 }

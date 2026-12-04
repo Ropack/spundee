@@ -1,6 +1,6 @@
 ---
 name: spendee-entry
-description: Record, check, delete or undo Spendee transactions from the owner's dictation or a receipt photo, using the ledger CLI, and keep the owner's entry preferences. Use for any request like "zapiš", "přidej útratu", "tady je účtenka", "co mi chybí za minulý týden", "smaž to", "vrať to zpátky", "nastav preference", "zapamatuj si".
+description: Record, check, delete or undo Spendee transactions and transfers between wallets from the owner's dictation or a receipt photo, using the ledger CLI, and keep the owner's entry preferences. Use for any request like "zapiš", "přidej útratu", "tady je účtenka", "co mi chybí za minulý týden", "smaž to", "vrať to zpátky", "nastav preference", "zapamatuj si".
 ---
 
 # spendee-entry
@@ -81,6 +81,25 @@ Spendee calls tags **labels**. A transaction can have several.
 - Undo and delete remove a transaction's labels with it but keep the labels themselves, also new
   ones. An unwanted new label is removed in the Spendee app.
 
+### Transfers (ADR-0017)
+
+A **transfer** moves the owner's money from one of their wallets to another: it is neither an
+expense nor an income.
+
+- Recognise it from wording like "vybral jsem z bankomatu", "výběr hotovosti", "převod z X na
+  Y", "poslal jsem si na spořák", "vložil jsem hotovost na účet". A payment to another person or
+  a shop is never a transfer.
+- A cash withdrawal goes **from** the wallet the money came from **to** the cash wallet. Take
+  both from the dictation, else from `preferences.md` (cash wallet, and the wallet for ATM
+  withdrawals); if either is still unclear, ask.
+- Both wallets must be writable and have the **same currency**. A transfer between currencies
+  is not supported (`currency_mismatch`): tell the owner to enter it in the Spendee app.
+- A transfer has no category and no labels. A bank fee for the withdrawal is a separate
+  expense (ask if the owner mentions one).
+- In Spendee a transfer is two linked transactions, one per wallet (`-X` in `from`, `X` in
+  `to`). The CLI writes and deletes both together; `list` marks each leg with
+  `transfer: {direction, otherWalletName, otherId}`.
+
 ## Preferences (ADR-0015)
 
 `preferences.md` in this folder (gitignored) holds the owner's preferences for this account:
@@ -142,6 +161,9 @@ For every transaction collect:
 | category | meaning of the purchase, `preferences.md` | Must exist in the live list with the right type. |
 | labels | dictation ("tag ...", "štítek ..."), `preferences.md` | Optional. Existing labels by id; a new label only after a yes (see Labels). |
 
+For a **transfer** (see Transfers) collect instead: amount, date, optional time, the `from`
+and `to` wallets, and an optional note (for example `Bankomat`).
+
 **Ask, never guess**, when any of these is unclear: the amount (also a misread digit on a
 photo), the date, the wallet (more than one writable wallet and no hint), the category (more
 than one plausible), income vs expense. Ask all open questions for a batch in one message.
@@ -161,9 +183,9 @@ Fields you inferred with confidence are shown in the preview, so the owner can c
 
 ### Not supported (tell the owner, do not work around it)
 
-Foreign-currency amounts (ask for the CZK amount instead), transfers between wallets,
-recurring transactions, changing an existing transaction or its labels (offer delete plus a new
-one).
+Foreign-currency amounts (ask for the CZK amount instead), transfers between wallets with
+different currencies, recurring transactions, changing an existing transaction or its labels
+(offer delete plus a new one).
 
 ## 2. Duplicate check (before every create)
 
@@ -178,6 +200,10 @@ one).
      payee matches but the amount differs; or more than one existing transaction could match.
    - **Missing**: nothing in the window has the same amount or the matching payee.
    One existing transaction can match only one new item.
+   For a **transfer**, list both wallets. It is **already there** when a transfer leg with the
+   same amount links the same two wallets (`-X` in `from` with `otherWallet` = `to`) within the
+   window; a regular transaction with the same amount in one of the wallets makes it
+   **unsure**.
 3. Report the three groups to the owner with date, amount, category and note of both sides.
    **Already there** items are not written unless the owner says that item is a second,
    separate transaction (for example two identical purchases on one day); then it goes to the
@@ -200,6 +226,13 @@ the missing ones.
 
    Allowed fields per transaction: `category`, `amount`, `date`, `time`, `note`, `wallet`,
    `labels` (label ids; the name only for a new label the owner said yes to).
+   A transfer is an item of the same list with `type`, `from`, `to` (wallet ids), `amount`,
+   `date`, optional `time` and `note`; the top-level `wallet` does not apply to it:
+
+   ```json
+   {"type": "transfer", "from": "<wallet id>", "to": "<cash wallet id>", "amount": "2000", "date": "2026-12-04", "note": "Bankomat"}
+   ```
+
    Anything else is an `unknown_field` error. Always use a file, never stdin (Windows consoles
    mangle non-ASCII text on stdin).
 2. Run the account check, then `create --file .tmp\entry-....json --dry-run`. It validates everything and writes
@@ -213,6 +246,15 @@ the missing ones.
    Účet: TEST – test@example.com
    1. 30. 11. 18:30   −189,90 Kč   <category>   <wallet>   Albert – nákup   #<label>
    Celkem: −189,90 Kč, 1 transakce. Zapsat? (ano/ne)
+   ```
+
+   A transfer (one entry with `type: transfer` in the output) is one line with the amount
+   unsigned, the word `převod` and `<from wallet> → <to wallet>`; it does not count in the
+   total, which names it separately:
+
+   ```
+   2. 4. 12. 12:00   2 000,00 Kč   převod   <from wallet> → <to wallet>   Bankomat
+   Celkem: −189,90 Kč, 1 transakce a 1 převod. Zapsat? (ano/ne)
    ```
 4. Wait for an explicit yes ("ano", "jo, zapiš", "yes") to **this** preview. Anything else,
    including silence, a question or a correction, is not a yes. After a correction, update the
@@ -250,7 +292,8 @@ the missing ones.
      `invalid_decimal`, `invalid_date`, `invalid_time`, `invalid_batch`, `batch_exists`,
      `batch_too_large`, `unknown_wallet`, `ambiguous_wallet`, `unknown_category`,
      `ambiguous_category`, `unknown_label`, `ambiguous_label`, `invalid_label`,
-     `unknown_currency`, `wallet_read_only`): validation happens before
+     `invalid_transfer`, `currency_mismatch`, `unknown_currency`, `wallet_read_only`):
+     validation happens before
      the write, so nothing was written. Report the code and message.
    - **Any other code** (including `internal`, `unexpected_response`, `build_failed`, login and
      token codes, and codes not listed here): do **not** say that nothing was written. First run
@@ -276,6 +319,9 @@ the missing ones.
   account check, run `delete --wallet W --id T --dry-run`, show the result with the account
   line, wait for an explicit yes, run the account check again, then run it without
   `--dry-run`.
+- **Delete a transfer**: give the id of either leg. The dry run deletes both legs and lists the
+  added one in `otherTransferLegs`; show the transfer as one line (`převod <from> → <to>`) and
+  say that both wallets change.
 - If `delete` or `undo-batch` fails with `write_unknown` or another unclear error, **never
   re-create** anything. Run `list --batch B` (or `list` over the date range for a single
   delete) to see what still exists, report it, and offer to repeat the same undo or delete
@@ -297,7 +343,9 @@ the missing ones.
 | `invalid_amount`, `invalid_date`, `invalid_time`, `missing_field`, `unknown_field`, `invalid_input` | Fix the input file; `error.details` lists every bad item by index. |
 | `file_not_found`, `file_read_failed`, `invalid_json` | Your input file is missing or broken; write it again and repeat the dry run (and the preview, if anything changed). |
 | `wallet_read_only` | Bank wallets cannot be written; ask for another wallet. |
-| `unsafe_delete` | The transaction is a transfer or has an unknown shape; nothing was deleted. Tell the owner to delete it in the Spendee app. |
+| `unsafe_delete` | The transaction has an unknown shape or is a transfer to or from outside Spendee; nothing was deleted. Tell the owner to delete it in the Spendee app. |
+| `unpaired_transfer` | A transfer leg whose other leg is missing or does not link back; nothing was deleted. Tell the owner to delete it in the Spendee app. |
+| `invalid_transfer`, `currency_mismatch` | Fix the transfer (two different wallets); a transfer between currencies is not supported: tell the owner to enter it in the Spendee app. |
 | `batch_too_large` | Split into smaller batches (at most 400 transactions, 500 writes with labels). |
 | `invalid_batch`, `batch_exists` | Let the CLI generate the batch id (leave out `--batch`). |
 | `wrong_account`, `unknown_batch`, `not_found` | Report; do not try other ways. |

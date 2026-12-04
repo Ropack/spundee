@@ -42,6 +42,19 @@ class FakeSpendee {
   /// Field overrides per transaction id for `:batchGet` answers.
   final overrides = <String, Map<String, Object?>>{};
 
+  /// Whole documents `:batchGet` reports as found, by full document name
+  /// (for example the transfer legs of `run_query_transfer.json`).
+  final documents = <String, Map<String, Object?>>{};
+
+  /// Registers the documents of a recorded `:runQuery` answer in
+  /// [documents].
+  void addDocuments(String runQueryFixture) {
+    for (final r in jsonDecode(fixture(runQueryFixture)) as List) {
+      final doc = ((r as Map)['document'] as Map).cast<String, Object?>();
+      documents[doc['name']! as String] = doc;
+    }
+  }
+
   /// Transaction ids (in wallet-cash) that have one label link
   /// (`test/fixtures/transaction_labels.json`).
   final labelled = <String>{};
@@ -170,18 +183,21 @@ class FakeSpendee {
         return json(
           jsonEncode([
             for (final name in names.cast<String>())
-              existing.contains(name.split('/').last)
-                  ? {
-                      'found': {
-                        ...template,
-                        'name': name,
-                        'fields': {
-                          ...(template['fields'] as Map),
-                          ...?overrides[name.split('/').last],
-                        },
-                      },
-                    }
-                  : {'missing': name},
+              if (documents[name] case final doc?)
+                {'found': doc}
+              else if (existing.contains(name.split('/').last))
+                {
+                  'found': {
+                    ...template,
+                    'name': name,
+                    'fields': {
+                      ...(template['fields'] as Map),
+                      ...?overrides[name.split('/').last],
+                    },
+                  },
+                }
+              else
+                {'missing': name},
           ]),
         );
       }

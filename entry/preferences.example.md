@@ -22,6 +22,9 @@ Set up for: `<email from whoami>`
 | Nothing said about the payment | `<default wallet>` |
 | Cash ("hotově", "v hotovosti") | `<cash wallet>` |
 | Card `<card nickname>` | `<wallet>` |
+| ATM withdrawal ("vybral jsem z bankomatu"), money comes from | `<wallet>` |
+
+An ATM withdrawal is recorded as a transfer from that wallet to the cash wallet.
 
 ## Payment sources and joint account
 

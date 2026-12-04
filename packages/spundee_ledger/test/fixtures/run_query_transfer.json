@@ -1,0 +1,42 @@
+[
+  {
+    "document": {
+      "name": "projects/spendee-app/databases/(default)/documents/users/user-1/wallets/wallet-cash/transactions/tx-out",
+      "fields": {
+        "type": {"stringValue": "transfer"},
+        "note": {"stringValue": ""},
+        "linkedTransactionPath": {"stringValue": "users/user-1/wallets/wallet-savings/transactions/tx-in"},
+        "amount": {"stringValue": "-500"},
+        "usdValue": {"mapValue": {"fields": {"exchangeRate": {"stringValue": "0.04463692"}, "amount": {"stringValue": "-22.31846"}}}},
+        "madeAt": {"timestampValue": "2026-11-30T11:00:00Z"},
+        "madeAtTimezone": {"stringValue": "Europe/Prague"},
+        "madeAtTimezoneOffset": {"integerValue": "3600"},
+        "path": {"mapValue": {"fields": {"user": {"stringValue": "user-1"}, "wallet": {"stringValue": "wallet-cash"}, "transaction": {"stringValue": "tx-out"}}}},
+        "author": {"stringValue": "user-1"},
+        "modelVersion": {"integerValue": "1"},
+        "updatedAt": {"timestampValue": "2026-11-30T11:00:01.512000Z"}
+      }
+    },
+    "readTime": "2026-11-30T20:00:00.000000Z"
+  },
+  {
+    "document": {
+      "name": "projects/spendee-app/databases/(default)/documents/users/user-1/wallets/wallet-savings/transactions/tx-in",
+      "fields": {
+        "type": {"stringValue": "transfer"},
+        "note": {"stringValue": ""},
+        "linkedTransactionPath": {"stringValue": "users/user-1/wallets/wallet-cash/transactions/tx-out"},
+        "amount": {"stringValue": "500"},
+        "usdValue": {"mapValue": {"fields": {"exchangeRate": {"stringValue": "0.04463692"}, "amount": {"stringValue": "22.31846"}}}},
+        "madeAt": {"timestampValue": "2026-11-30T11:00:00Z"},
+        "madeAtTimezone": {"stringValue": "Europe/Prague"},
+        "madeAtTimezoneOffset": {"integerValue": "3600"},
+        "path": {"mapValue": {"fields": {"user": {"stringValue": "user-1"}, "wallet": {"stringValue": "wallet-savings"}, "transaction": {"stringValue": "tx-in"}}}},
+        "author": {"stringValue": "user-1"},
+        "modelVersion": {"integerValue": "1"},
+        "updatedAt": {"timestampValue": "2026-11-30T11:00:01.512000Z"}
+      }
+    },
+    "readTime": "2026-11-30T20:00:00.000000Z"
+  }
+]

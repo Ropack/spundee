@@ -25,6 +25,32 @@
       },
       "createTime": "2026-11-30T16:00:00.123456Z",
       "updateTime": "2026-11-30T16:00:00.123456Z"
+    },
+    {
+      "name": "projects/spendee-app/databases/(default)/documents/users/user-1/wallets/wallet-savings",
+      "fields": {
+        "name": {"stringValue": "Spořicí"},
+        "currency": {"stringValue": "CZK"},
+        "type": {"stringValue": "cash"},
+        "status": {"stringValue": "active"},
+        "path": {"mapValue": {"fields": {"user": {"stringValue": "user-1"}, "wallet": {"stringValue": "wallet-savings"}}}},
+        "modelVersion": {"integerValue": "1"}
+      },
+      "createTime": "2026-11-30T16:00:00.123456Z",
+      "updateTime": "2026-11-30T16:00:00.123456Z"
+    },
+    {
+      "name": "projects/spendee-app/databases/(default)/documents/users/user-1/wallets/wallet-eur",
+      "fields": {
+        "name": {"stringValue": "Euro"},
+        "currency": {"stringValue": "EUR"},
+        "type": {"stringValue": "cash"},
+        "status": {"stringValue": "active"},
+        "path": {"mapValue": {"fields": {"user": {"stringValue": "user-1"}, "wallet": {"stringValue": "wallet-eur"}}}},
+        "modelVersion": {"integerValue": "1"}
+      },
+      "createTime": "2026-11-30T16:00:00.123456Z",
+      "updateTime": "2026-11-30T16:00:00.123456Z"
     }
   ]
 }
