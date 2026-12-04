@@ -1,6 +1,6 @@
 # ADR-0019: Recording entries on create, transfer records, and repair from the journal
 
-- **Status**: Proposed
+- **Status**: Accepted (owner, 2026-12-04)
 - **Date**: 2026-12-04
 - **Trekker**: TREK-87 (EPIC-12)
 
