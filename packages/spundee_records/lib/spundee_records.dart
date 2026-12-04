@@ -7,6 +7,7 @@
 library;
 
 export 'src/attachments.dart';
+export 'src/currencies.dart';
 export 'src/ids.dart';
 export 'src/memory_record_store.dart';
 export 'src/models.dart';
