@@ -27,6 +27,10 @@ abstract final class RecordStoreErrors {
   /// Another active payment source already uses this nickname.
   static const nicknameTaken = 'nickname_taken';
 
+  /// Another active payment source is already the default of this Spendee
+  /// wallet.
+  static const walletDefaultTaken = 'wallet_default_taken';
+
   /// Another live entry record already holds this Spendee transaction id.
   static const duplicateTransaction = 'duplicate_transaction';
 
@@ -256,7 +260,23 @@ void validatePaymentSource(PaymentSource s) {
       _invalid('A payment source cannot fund itself.');
     }
   }
+  if (s.currency != null && !_currency.hasMatch(s.currency!)) {
+    _invalid('currency "${s.currency}" is not an ISO 4217 code.');
+  }
+  if (s.walletDefault &&
+      (s.spendeeWalletId == null || s.spendeeWalletId!.trim().isEmpty)) {
+    _invalid('A wallet default source needs a Spendee wallet.');
+  }
 }
+
+/// Whether [s] and [other] are both active defaults of the same wallet.
+bool clashesAsWalletDefault(PaymentSource s, PaymentSource other) =>
+    other.id != s.id &&
+    s.isActive &&
+    s.walletDefault &&
+    other.isActive &&
+    other.walletDefault &&
+    other.spendeeWalletId == s.spendeeWalletId;
 
 /// Throws [RecordStoreErrors.invalidRecord] when a field of [a] is invalid.
 void validateAttachment(Attachment a) {

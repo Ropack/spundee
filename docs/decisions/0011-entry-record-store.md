@@ -1,6 +1,6 @@
 # ADR-0011: Local entry record store for transactions entered through Claude
 
-- **Status**: Accepted (owner, 2026-12-02)
+- **Status**: Accepted (owner, 2026-12-02); amended by ADR-0018
 - **Date**: 2026-12-02
 - **Trekker**: TREK-81 (EPIC-12)
 

@@ -40,6 +40,16 @@ class MemoryRecordStore implements RecordStore {
     }
   }
 
+  void _checkWalletDefault(PaymentSource s) {
+    if (_sources.values.any((o) => clashesAsWalletDefault(s, o))) {
+      _fail(
+        RecordStoreErrors.walletDefaultTaken,
+        'Another active payment source is already the default of this '
+        'wallet.',
+      );
+    }
+  }
+
   void _checkFunding(PaymentSource s) {
     final funding = s.fundingSourceId;
     if (funding == null) return;
@@ -89,6 +99,7 @@ class MemoryRecordStore implements RecordStore {
       _fail(RecordStoreErrors.duplicateId, 'Duplicate id ${source.id}.');
     }
     _checkNickname(source);
+    _checkWalletDefault(source);
     _checkFunding(source);
     _sources[source.id] = source;
   }
@@ -110,10 +121,13 @@ class MemoryRecordStore implements RecordStore {
       fundingSourceId: source.fundingSourceId,
       joint: source.joint,
       spendeeWalletId: source.spendeeWalletId,
+      currency: source.currency,
+      walletDefault: source.walletDefault,
       retiredAt: source.retiredAt,
     );
     validatePaymentSource(merged);
     _checkNickname(merged);
+    _checkWalletDefault(merged);
     _checkFunding(merged);
     _sources[merged.id] = merged;
     return merged;

@@ -96,6 +96,29 @@ void main() {
       db.close();
     });
 
+    test('migrates a version 1 database and keeps its sources', () async {
+      final db = sqlite3.openInMemory();
+      for (final statement in schemaMigrations.first) {
+        db.execute(statement);
+      }
+      db.execute('PRAGMA user_version = 1');
+      db.execute(
+        "INSERT INTO payment_sources VALUES (?, ?, ?, NULL, 'test-old', "
+        "'bank_account', NULL, 0, 'wallet-test-1', NULL)",
+        [
+          fakeId(1),
+          '2030-01-01T08:00:00.000000Z',
+          '2030-01-01T08:00:00.000000Z',
+        ],
+      );
+      SqliteRecordStore.migrate(db);
+      expect(db.select('PRAGMA user_version').first.columnAt(0), schemaVersion);
+      final row = db.select('SELECT * FROM payment_sources').single;
+      expect(row['walletDefault'], 0);
+      expect(row['currency'], isNull);
+      db.close();
+    });
+
     test('refuses a database from a newer schema', () {
       final path = dbPath();
       final db = sqlite3.open(path);

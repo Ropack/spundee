@@ -87,6 +87,17 @@ CREATE UNIQUE INDEX entry_attachments_live_pair
   WHERE deletedAt IS NULL''',
     'CREATE INDEX entry_attachments_attachment ON entry_attachments (attachmentId)',
   ],
+  // Version 2: payment source currency and wallet default (ADR-0018).
+  [
+    'ALTER TABLE payment_sources ADD COLUMN currency TEXT',
+    '''
+ALTER TABLE payment_sources ADD COLUMN walletDefault INTEGER NOT NULL
+  DEFAULT 0 CHECK (walletDefault IN (0, 1))''',
+    '''
+CREATE UNIQUE INDEX payment_sources_wallet_default
+  ON payment_sources (spendeeWalletId)
+  WHERE walletDefault = 1 AND deletedAt IS NULL AND retiredAt IS NULL''',
+  ],
 ];
 
 /// The schema version this code writes.

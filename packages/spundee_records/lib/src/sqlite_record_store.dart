@@ -176,6 +176,21 @@ class SqliteRecordStore implements RecordStore {
     }
   }
 
+  void _checkWalletDefault(PaymentSource s) {
+    if (!s.isActive || !s.walletDefault) return;
+    if (_exists(
+      'SELECT 1 FROM payment_sources WHERE spendeeWalletId = ? AND id <> ? '
+      'AND walletDefault = 1 AND deletedAt IS NULL AND retiredAt IS NULL',
+      [s.spendeeWalletId, s.id],
+    )) {
+      _fail(
+        RecordStoreErrors.walletDefaultTaken,
+        'Another active payment source is already the default of this '
+        'wallet.',
+      );
+    }
+  }
+
   void _checkSourceRef(String? id, String what) {
     if (id == null) return;
     if (!_exists(
@@ -197,6 +212,8 @@ class SqliteRecordStore implements RecordStore {
     s.joint ? 1 : 0,
     s.spendeeWalletId,
     _tsOrNull(s.retiredAt),
+    s.currency,
+    s.walletDefault ? 1 : 0,
   ];
 
   @override
@@ -207,11 +224,13 @@ class SqliteRecordStore implements RecordStore {
         _fail(RecordStoreErrors.duplicateId, 'Duplicate id ${source.id}.');
       }
       _checkNickname(source);
+      _checkWalletDefault(source);
       _checkSourceRef(source.fundingSourceId, 'Funding source');
       _db.execute(
         'INSERT INTO payment_sources (id, createdAt, updatedAt, deletedAt, '
-        'nickname, kind, fundingSourceId, joint, spendeeWalletId, retiredAt) '
-        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        'nickname, kind, fundingSourceId, joint, spendeeWalletId, retiredAt, '
+        'currency, walletDefault) '
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         _sourceValues(source),
       );
     });
@@ -234,10 +253,13 @@ class SqliteRecordStore implements RecordStore {
         fundingSourceId: source.fundingSourceId,
         joint: source.joint,
         spendeeWalletId: source.spendeeWalletId,
+        currency: source.currency,
+        walletDefault: source.walletDefault,
         retiredAt: source.retiredAt,
       );
       validatePaymentSource(merged);
       _checkNickname(merged);
+      _checkWalletDefault(merged);
       _checkSourceRef(merged.fundingSourceId, 'Funding source');
       final funding = merged.fundingSourceId;
       if (funding != null &&
@@ -250,7 +272,8 @@ class SqliteRecordStore implements RecordStore {
       _db.execute(
         'UPDATE payment_sources SET updatedAt = ?, deletedAt = ?, '
         'nickname = ?, kind = ?, fundingSourceId = ?, joint = ?, '
-        'spendeeWalletId = ?, retiredAt = ? WHERE id = ?',
+        'spendeeWalletId = ?, retiredAt = ?, currency = ?, walletDefault = ? '
+        'WHERE id = ?',
         [..._sourceValues(merged).sublist(2), merged.id],
       );
       return merged;
@@ -663,6 +686,8 @@ PaymentSource _sourceFromRow(Row r) => PaymentSource(
   fundingSourceId: r['fundingSourceId'] as String?,
   joint: r['joint'] == 1,
   spendeeWalletId: r['spendeeWalletId'] as String?,
+  currency: r['currency'] as String?,
+  walletDefault: r['walletDefault'] == 1,
   retiredAt: _parseTsOrNull(r['retiredAt']),
 );
 

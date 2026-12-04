@@ -52,3 +52,4 @@ Not needed for local implementation details that are easy to change and affect o
 | [0015](0015-local-entry-preferences.md) | Account-specific entry preferences in a local file, with a guided setup | Accepted |
 | [0016](0016-labels-in-entry.md) | Labels (tags) in Claude entry, new labels only after the owner's yes | Accepted |
 | [0017](0017-transfers-in-entry.md) | Transfers between own wallets in Claude entry | Proposed |
+| [0018](0018-payment-source-registry.md) | Payment source registry, foreign currency and shared-expense apps in entry records | Accepted |
