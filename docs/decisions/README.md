@@ -53,3 +53,4 @@ Not needed for local implementation details that are easy to change and affect o
 | [0016](0016-labels-in-entry.md) | Labels (tags) in Claude entry, new labels only after the owner's yes | Accepted |
 | [0017](0017-transfers-in-entry.md) | Transfers between own wallets in Claude entry | Proposed |
 | [0018](0018-payment-source-registry.md) | Payment source registry, foreign currency and shared-expense apps in entry records | Accepted |
+| [0019](0019-record-entries-on-create.md) | Recording entries on create, transfer records, and repair from the journal | Proposed |
