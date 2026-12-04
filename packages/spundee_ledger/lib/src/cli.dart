@@ -17,6 +17,7 @@ import 'local_time.dart';
 import 'money.dart';
 
 part 'record_commands.dart';
+part 'source_commands.dart';
 
 /// Login, logout and opening an adapter for one backend.
 abstract interface class LedgerBackend {
@@ -86,7 +87,7 @@ class LedgerCli {
   final void Function(String line) out;
 
   /// Opens the entry record store (ADR-0011). Called only by the `record`
-  /// commands, so the other commands never touch SQLite. The caller owns the
+  /// and `source` commands, so the other commands never touch SQLite. The caller owns the
   /// returned store and closes it.
   final RecordStore Function() openRecords;
 
@@ -127,6 +128,12 @@ class LedgerCli {
           recordsLocation,
           attachments,
           () => _clock().toUtc(),
+        ).run(args),
+        'source' => _SourceCommands(
+          openRecords(),
+          recordsLocation,
+          () => _clock().toUtc(),
+          newRecordId,
         ).run(args),
         _ => throw _UsageException('Unknown command "$command".'),
       };
@@ -1222,5 +1229,16 @@ ledger <command> [options] [--pretty]
                                     WebP, PDF, max 20 MB) and link them
   record detach --id R | --transaction T --attachment A [--dry-run]
                                     unlink an attachment (id or sha256)
+  source list [--all] [--wallet W]  payment sources (local store, no Spendee)
+  source add --nickname N --kind bank_account|card|cash|other
+             [--funding S] [--joint] [--wallet W] [--currency C]
+             [--default] [--dry-run]
+  source update --source S [--nickname N] [--kind K]
+                [--funding S | --no-funding] [--joint yes|no]
+                [--wallet W | --no-wallet] [--currency C | --no-currency]
+                [--default yes|no] [--dry-run]
+  source retire --source S [--dry-run]
+                                    for source commands W is a Spendee
+                                    wallet id (see wallets)
 Dates are YYYY-MM-DD in Europe/Prague. W is a wallet id or name.
 S is a payment source id or nickname.''';

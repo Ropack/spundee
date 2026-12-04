@@ -103,6 +103,54 @@ void runStoreContract(StoreFactory open) {
       expect((await store.paymentSource(a.id))!.fundingSourceId, isNull);
     });
 
+    test('keeps currency and the wallet default', () async {
+      final cash = fakeSource(
+        1,
+        kind: PaymentSourceKind.cash,
+      ).copyWith(currency: () => 'EUR', walletDefault: true);
+      await store.addPaymentSource(cash);
+      expect(await store.paymentSource(cash.id), cash);
+    });
+
+    test('allows one active default per wallet', () async {
+      final a = fakeSource(1).copyWith(walletDefault: true);
+      final b = fakeSource(2).copyWith(walletDefault: true);
+      final other = fakeSource(
+        3,
+      ).copyWith(spendeeWalletId: () => 'wallet-test-2', walletDefault: true);
+      await store.addPaymentSource(a);
+      await store.addPaymentSource(other);
+      expect(
+        () => store.addPaymentSource(b),
+        throwsStoreError(RecordStoreErrors.walletDefaultTaken),
+      );
+      await store.addPaymentSource(b.copyWith(walletDefault: false));
+      expect(
+        () => store.updatePaymentSource(b),
+        throwsStoreError(RecordStoreErrors.walletDefaultTaken),
+      );
+      // A retired default no longer counts.
+      await store.updatePaymentSource(a.copyWith(retiredAt: () => t0));
+      final moved = await store.updatePaymentSource(b);
+      expect(moved.walletDefault, isTrue);
+    });
+
+    test('a wallet default needs a wallet; currency must be ISO', () async {
+      expect(
+        () => store.addPaymentSource(
+          fakeSource(1)
+              .copyWith(spendeeWalletId: () => null, walletDefault: true),
+        ),
+        throwsStoreError(RecordStoreErrors.invalidRecord),
+      );
+      expect(
+        () => store.addPaymentSource(
+          fakeSource(1).copyWith(currency: () => 'eur'),
+        ),
+        throwsStoreError(RecordStoreErrors.invalidRecord),
+      );
+    });
+
     test('update of a missing source fails', () async {
       expect(
         () => store.updatePaymentSource(fakeSource(1)),

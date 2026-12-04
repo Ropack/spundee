@@ -71,6 +71,10 @@ given by **id or by name** (case-insensitive, must be unique; only active catego
 | `record delete --id R [--dry-run]` (or `--transaction T`) | `deleted: Record` (soft delete; Spendee is not touched) |
 | `record attach --id R --file F [--file F2 ...] [--dry-run]` (or `--transaction T`) | `record`, `transaction`, `attached: [Attachment]`, see [Receipt attachments](#receipt-attachments) |
 | `record detach --id R --attachment A [--dry-run]` (or `--transaction T`) | `record`, `transaction`, `detached: Attachment` |
+| `source list [--all] [--wallet W]` | Payment sources and wallet defaults, see [Payment sources](#payment-sources) |
+| `source add --nickname N --kind K [options] [--dry-run]` | `source: Source`, `previousDefault` when the wallet default moved |
+| `source update --source S [changes] [--dry-run]` | `before: Source`, `source: Source`, `previousDefault` when the wallet default moved |
+| `source retire --source S [--dry-run]` | `source: Source` |
 
 **Transaction** (output):
 
@@ -239,8 +243,8 @@ or `--transaction T` (Spendee transaction id), exactly one of them. `show` also 
 records; the other commands refuse them with `record_deleted`.
 
 **Payment sources** (`S`) are given by id or nickname (case-insensitive). Active sources are
-matched first, then retired ones; deleted sources only by id. Managing sources comes with
-TREK-86.
+matched first, then retired ones; deleted sources only by id. They are managed with the
+[`source` commands](#payment-sources).
 
 `record list` options:
 
@@ -271,6 +275,61 @@ Spendee fields are never changed here: they mirror Spendee.
 
 `record delete` soft-deletes one record (`deletedAt` is set, the status stays). It does **not**
 delete the Spendee transaction; use `delete` or `undo-batch` for that.
+
+### Payment sources
+
+The `source` commands manage the payment source registry in the same local store
+([ADR-0018](../../docs/decisions/0018-payment-source-registry.md)): the bank accounts, cards, cash
+and other sources (shared-expense apps, meal voucher cards, prepaid memberships) that really
+pay, each mapped to the Spendee wallet it is recorded in. Like `record`, they work offline and
+never call Spendee; `--wallet W` takes a **Spendee wallet id** as listed by `wallets`. Every
+result has `store`, the database path.
+
+**Source** (output):
+
+```json
+{"id": "0a7d...", "nickname": "test-card", "kind": "card",
+ "funding": {"id": "5c2e...", "nickname": "test-account"}, "joint": false,
+ "wallet": "f40c...", "walletDefault": true, "currency": null, "active": true,
+ "createdAt": "2030-11-30T17:46:52.000Z", "updatedAt": "2030-11-30T17:46:53.000Z"}
+```
+
+- `kind` is `bank_account`, `card`, `cash` or `other`.
+- `funding` is the source a card draws from, or `null`. Cards are optional: a bank account alone
+  is a valid source for its card payments; register a card only when it must be told apart. Only
+  a card may have `funding`, and it must be an active `bank_account` or `other` source; a credit
+  card has none.
+- `joint` says whether the source belongs to the joint account (records follow it unless
+  overridden).
+- `wallet` is the Spendee wallet id or `null`. `walletDefault` marks the source the entry skill
+  proposes for that wallet; each wallet has at most one active default.
+- `currency` is an ISO 4217 code when the source holds money in another currency than its wallet
+  (for example euro cash), else `null`.
+- `active` is `false` for a retired source, which then also has `retiredAt`.
+- Nicknames are 1 to 60 characters, unique among active sources ignoring case. A nickname with
+  six or more digits in a row (spaces and dashes ignored) is refused: the registry never holds
+  account or card numbers.
+
+`source list`: active sources sorted by nickname; `--all` adds retired ones, `--wallet W` keeps
+the sources of one wallet. Result: `count`, `sources: [Source]`, and
+`defaults: {walletId: sourceId}` for the active wallet defaults.
+
+`source add` options: `--nickname N` and `--kind K` (required), `--funding S`, `--joint`,
+`--wallet W`, `--currency C`, `--default` (needs `--wallet`).
+
+`source update --source S` changes only the given fields, at least one per call: `--nickname N`,
+`--kind K`, `--funding S` or `--no-funding`, `--joint yes|no`, `--wallet W` or `--no-wallet`,
+`--currency C` or `--no-currency`, `--default yes|no`. Retired sources cannot be changed.
+
+Setting a wallet default (`--default` on add, `--default yes`, or moving a default source to
+another wallet) replaces the wallet's previous default; the result shows it as
+`previousDefault`.
+
+`source retire --source S` sets `retiredAt` and clears the wallet default. Old records keep their
+link; `record update --source` refuses a retired source. A source that active cards draw from is
+refused with `payment_source_in_use` until the cards are retired or moved. To use a retired
+source again, add it anew. `--dry-run` on add, update and retire shows the result and stores
+nothing.
 
 ### Receipt attachments
 
@@ -341,6 +400,8 @@ always deleted together (see [Transfers](#transfers)).
 
 Record commands add: `unknown_record`, `ambiguous_record`, `record_deleted`,
 `unknown_payment_source`, `ambiguous_payment_source`, `payment_source_inactive`,
+`payment_source_in_use` (active cards draw from it), `invalid_funding_source`, `nickname_taken`,
+`wallet_default_taken` (only on a race with another process),
 `attachment_not_linked`, the attachment codes `attachment_not_found` (no such file),
 `attachment_too_large` (over 20 MB), `attachment_type_unsupported` (not JPEG, PNG, HEIC, WebP
 or PDF by content, or empty), `attachment_read_failed`, `attachment_write_failed`, and the record

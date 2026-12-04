@@ -218,6 +218,8 @@ class PaymentSource {
     this.fundingSourceId,
     required this.joint,
     this.spendeeWalletId,
+    this.currency,
+    this.walletDefault = false,
     this.retiredAt,
   });
 
@@ -240,6 +242,15 @@ class PaymentSource {
   /// The Spendee wallet this source is recorded in.
   final String? spendeeWalletId;
 
+  /// ISO 4217 code of the money the source holds when it differs from the
+  /// wallet's currency (for example euro cash); empty means the wallet's
+  /// currency (ADR-0018).
+  final String? currency;
+
+  /// Whether this is the source proposed by default for its
+  /// [spendeeWalletId]. At most one active source per wallet (ADR-0018).
+  final bool walletDefault;
+
   /// Set when the source is no longer used; old records keep their link.
   final DateTime? retiredAt;
 
@@ -256,6 +267,8 @@ class PaymentSource {
     String? Function()? fundingSourceId,
     bool? joint,
     String? Function()? spendeeWalletId,
+    String? Function()? currency,
+    bool? walletDefault,
     DateTime? Function()? retiredAt,
   }) => PaymentSource(
     id: id,
@@ -271,6 +284,8 @@ class PaymentSource {
     spendeeWalletId: spendeeWalletId != null
         ? spendeeWalletId()
         : this.spendeeWalletId,
+    currency: currency != null ? currency() : this.currency,
+    walletDefault: walletDefault ?? this.walletDefault,
     retiredAt: retiredAt != null ? retiredAt() : this.retiredAt,
   );
 
@@ -286,6 +301,8 @@ class PaymentSource {
       other.fundingSourceId == fundingSourceId &&
       other.joint == joint &&
       other.spendeeWalletId == spendeeWalletId &&
+      other.currency == currency &&
+      other.walletDefault == walletDefault &&
       other.retiredAt == retiredAt;
 
   @override

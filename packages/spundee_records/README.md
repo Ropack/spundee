@@ -33,8 +33,9 @@ without `APPDATA`): the same home as the ledger CLI's stored login and batch jou
 
 ## Schema
 
-Tables `entries`, `payment_sources`, `attachments` and `entry_attachments` as listed in ADR-0011
-(`lib/src/schema.dart`). Rules:
+Tables `entries`, `payment_sources`, `attachments` and `entry_attachments` as listed in ADR-0011,
+with the payment source columns `currency` and `walletDefault` of ADR-0018 (schema version 2,
+`lib/src/schema.dart`). Rules:
 
 - `TEXT` and `INTEGER` column types only, so the schema can move to another SQL database.
 - Every table has `id` (client UUID v4), `createdAt`, `updatedAt` and `deletedAt` (soft delete).
@@ -43,7 +44,8 @@ Tables `entries`, `payment_sources`, `attachments` and `entry_attachments` as li
 - Money is a signed integer in minor units of `currency` (haléře for CZK); expenses are negative.
 - `date` is `YYYY-MM-DD`, `time` is `HH:mm` (Europe/Prague), as in the ledger contract.
 - Booleans are `0`/`1`; `jointOverride` is `NULL` when not set.
-- Partial unique indexes: one active payment source per nickname, one live entry per Spendee
+- Partial unique indexes: one active payment source per nickname, one active wallet default per
+  Spendee wallet (`wallet_default_taken`), one live entry per Spendee
   transaction id, one live link per entry and attachment. `attachments.sha256` is unique.
 
 The schema version is `PRAGMA user_version`. `SqliteRecordStore.open` runs the missing steps of
