@@ -9,6 +9,7 @@ void main() {
     const core = [
       'lib/spundee_records.dart',
       'lib/src/attachments.dart',
+      'lib/src/currencies.dart',
       'lib/src/ids.dart',
       'lib/src/memory_record_store.dart',
       'lib/src/models.dart',

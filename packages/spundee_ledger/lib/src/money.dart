@@ -4,11 +4,18 @@ library;
 
 import 'ledger.dart';
 
-final _amountPattern = RegExp(r'^(-?)(\d+)(?:[.,](\d{1,2}))?$');
+RegExp _amountPattern(int digits) => RegExp(
+  digits == 0
+      ? r'^(-?)(\d+)()$'
+      : r'^(-?)(\d+)(?:[.,](\d{1,'
+            '$digits'
+            r'}))?$',
+);
 
-/// Parses a JSON amount (number or string, in major units, up to two
-/// decimals) into minor units. Accepts `150`, `150.5`, `"150,50"`.
-int parseAmountMinor(Object? value) {
+/// Parses a JSON amount (number or string, in major units, up to [digits]
+/// decimals, by default two) into minor units. Accepts `150`, `150.5`,
+/// `"150,50"`. [digits] is the currency's minor unit (ISO 4217).
+int parseAmountMinor(Object? value, {int digits = 2}) {
   final String text;
   if (value is int) {
     text = '$value';
@@ -26,25 +33,39 @@ int parseAmountMinor(Object? value) {
       details: value,
     );
   }
-  final m = _amountPattern.firstMatch(text);
+  final m = _amountPattern(digits).firstMatch(text);
   if (m != null && m[2]!.length > 13) {
     throw LedgerException('invalid_amount', 'Amount "$text" is too large.');
   }
   if (m == null) {
     throw LedgerException(
       'invalid_amount',
-      'Amount "$text" is not a decimal number with at most two decimals.',
+      digits == 2
+          ? 'Amount "$text" is not a decimal number with at most two decimals.'
+          : 'Amount "$text" is not a decimal number with at most $digits '
+                'decimals.',
     );
   }
   final whole = int.parse(m[2]!);
-  final fraction = int.parse((m[3] ?? '').padRight(2, '0'));
-  final minor = whole * 100 + fraction;
+  final fractionText = (m[3] ?? '').padRight(digits, '0');
+  final fraction = fractionText.isEmpty ? 0 : int.parse(fractionText);
+  final minor = whole * _pow10(digits) + fraction;
   return m[1] == '-' ? -minor : minor;
+}
+
+int _pow10(int digits) {
+  var p = 1;
+  for (var i = 0; i < digits; i++) {
+    p *= 10;
+  }
+  return p;
 }
 
 /// Formats minor units as a decimal string without trailing zeros, the way
 /// Spendee stores amounts: `-15000` is `-150`, `-15050` is `-150.5`.
-String formatMinor(int minor) => _trim(_formatScaled(BigInt.from(minor), 2));
+/// [digits] is the currency's minor unit (ISO 4217), by default two.
+String formatMinor(int minor, {int digits = 2}) =>
+    _trim(_formatScaled(BigInt.from(minor), digits));
 
 /// Normalises a decimal string from the backend (removes trailing zeros).
 String normalizeDecimal(String value) {

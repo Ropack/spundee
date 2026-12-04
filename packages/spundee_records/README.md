@@ -34,8 +34,19 @@ without `APPDATA`): the same home as the ledger CLI's stored login and batch jou
 ## Schema
 
 Tables `entries`, `payment_sources`, `attachments` and `entry_attachments` as listed in ADR-0011,
-with the payment source columns `currency` and `walletDefault` of ADR-0018 (schema version 2,
-`lib/src/schema.dart`). Rules:
+with the payment source columns `currency` and `walletDefault` of ADR-0018 (version 2) and, in
+version 3 (`lib/src/schema.dart`, ADR-0019):
+
+- entry type `transfer` (ADR-0017): one record per transfer, keyed by the source leg
+  (`spendeeWalletId`, `spendeeTransactionId`), with `transferWalletId`, `transferTransactionId`
+  and `transferWalletName` for the target leg, a positive `amount`, no category, payee, joint
+  override or original currency, and never joint;
+- the ADR-0018 entry fields `originalCurrency`, `originalAmount`, `exchangeRate` (all three or
+  none; `exchangeRate` is decimal text) and `paidAmount` plus `settlementSourceId` (both or
+  none, expenses only, larger in absolute value than `amount`). Minor units of a foreign
+  currency follow ISO 4217 (`currencyMinorDigits`).
+
+Rules:
 
 - `TEXT` and `INTEGER` column types only, so the schema can move to another SQL database.
 - Every table has `id` (client UUID v4), `createdAt`, `updatedAt` and `deletedAt` (soft delete).
@@ -46,17 +57,21 @@ with the payment source columns `currency` and `walletDefault` of ADR-0018 (sche
 - Booleans are `0`/`1`; `jointOverride` is `NULL` when not set.
 - Partial unique indexes: one active payment source per nickname, one active wallet default per
   Spendee wallet (`wallet_default_taken`), one live entry per Spendee
-  transaction id, one live link per entry and attachment. `attachments.sha256` is unique.
+  transaction id (a transfer's target leg counts too), one live link per entry and attachment. `attachments.sha256` is unique.
 
 The schema version is `PRAGMA user_version`. `SqliteRecordStore.open` runs the missing steps of
 `schemaMigrations` (one transaction per step) and refuses a file from a newer version with
-`schema_too_new`. To change the schema, append a step; never edit a released one.
+`schema_too_new`. To change the schema, append a step; never edit a released one. Steps run
+with foreign key enforcement off, so a step can rebuild a table (version 3 rebuilds `entries`,
+because SQLite cannot change a `CHECK` in place); each step must pass
+`PRAGMA foreign_key_check` before it commits.
 
 ## Store rules
 
 - New records bring their own id and UTC timestamps; updates keep `id` and `createdAt` and set
   `updatedAt` from the store clock. Only the editable entry fields change on update: status,
-  time, payee, note, name snapshots, payment source, joint override and `deletedAt`.
+  time, payee, note, name snapshots, payment source, joint override and `deletedAt`; the
+  transfer and ADR-0018 fields are set when the entry is added.
 - `addEntries` stores a whole batch or nothing.
 - `setBatchStatus(batch, from: {...}, to: ...)` changes only live entries whose status is in
   `from`, because a retry may reuse a failed batch id (ADR-0009) and the old `failed` entries

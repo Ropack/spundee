@@ -16,6 +16,7 @@ import 'ledger.dart';
 import 'local_time.dart';
 import 'money.dart';
 
+part 'entry_records.dart';
 part 'record_commands.dart';
 part 'source_commands.dart';
 
@@ -86,9 +87,12 @@ class LedgerCli {
   final CliIo io;
   final void Function(String line) out;
 
-  /// Opens the entry record store (ADR-0011). Called only by the `record`
-  /// and `source` commands, so the other commands never touch SQLite. The caller owns the
-  /// returned store and closes it.
+  /// Opens the entry record store (ADR-0011). Called by the `record` and
+  /// `source` commands and by the commands that write Spendee (`create`,
+  /// `delete`, `undo-batch`, and `list --batch` when it confirms a batch),
+  /// so read-only Spendee commands never touch SQLite. The caller owns the
+  /// returned store and closes it; it may be called more than once and
+  /// must return the same store.
   final RecordStore Function() openRecords;
 
   /// Where the record store lives, for output and messages.
@@ -128,6 +132,7 @@ class LedgerCli {
           recordsLocation,
           attachments,
           () => _clock().toUtc(),
+          journal,
         ).run(args),
         'source' => _SourceCommands(
           openRecords(),
@@ -305,12 +310,20 @@ class LedgerCli {
       final record = await _record(batch, ledger);
       final txs = await ledger.find(record.refs);
       final found = {for (final t in txs) t.id};
+      final warnings = <Map<String, Object?>>[];
       if (record.status == BatchStatus.pending &&
           record.undoneAt == null &&
           txs.length == record.refs.length) {
         // A write with an unknown outcome did reach Spendee.
         record.status = BatchStatus.committed;
         await journal.save(record);
+        await _updateBatchRecords(
+          openRecords,
+          batch,
+          warnings,
+          from: const {EntryStatus.pending},
+          to: EntryStatus.committed,
+        );
       }
       return {
         'batch': batch,
@@ -323,6 +336,7 @@ class LedgerCli {
           for (final ref in record.refs)
             if (!found.contains(ref.id)) ref.toJson(),
         ],
+        if (warnings.isNotEmpty) 'warnings': warnings,
       };
     }
     final fromText = r.option('from');
@@ -396,52 +410,89 @@ class LedgerCli {
       newLabelNames,
       ledger.newId,
     );
-    final items = _parseCreateInput(
+    final parsed = _parseCreateInput(
       input,
       view,
       labels,
       ledger.newId,
       defaultWallet: r.option('wallet'),
     );
+    final items = [for (final item in parsed) ...item.legs];
     final newLabels = labels.created;
     await ledger.check(items, newLabels: newLabels);
-    final byRef = {for (final t in items) t.ref: t};
-    final rendered = [
-      for (final t in items)
-        if (!t.isTransfer)
-          {
-            ...view.transaction(
-              LedgerTransaction(
-                id: t.id,
-                walletId: t.walletId,
-                type: 'regular',
-                categoryId: t.categoryId,
-                amount: formatMinor(t.amountMinor),
-                madeAt: t.madeAt,
-                timezoneOffsetSeconds: t.timezoneOffsetSeconds,
-                note: t.note,
+    // Every created transaction gets an entry record (ADR-0011, ADR-0019);
+    // the record data is checked in the dry run too.
+    final store = openRecords();
+    final userId = (await ledger.account()).userId;
+    final now = _clock().toUtc();
+    EntryRecord draft(_Item item, _RecordInput? recordInput) => _entryRecord(
+      item,
+      recordInput,
+      view,
+      id: newRecordId(),
+      batch: batch,
+      userId: userId,
+      now: now,
+    );
+    final recordInputs = await _resolveRecords(
+      parsed,
+      view,
+      store,
+      attachments,
+      draft,
+    );
+    final rendered = <Map<String, Object?>>[];
+    for (final item in parsed) {
+      final t = item.main;
+      final line = item.isTransfer
+          // One entry per transfer, rendered from its source leg.
+          ? view.transfer(t, item.target, includeId: !dryRun)
+          : {
+              ...view.transaction(
+                LedgerTransaction(
+                  id: t.id,
+                  walletId: t.walletId,
+                  type: 'regular',
+                  categoryId: t.categoryId,
+                  amount: formatMinor(t.amountMinor),
+                  madeAt: t.madeAt,
+                  timezoneOffsetSeconds: t.timezoneOffsetSeconds,
+                  note: t.note,
+                ),
+                includeId: !dryRun,
               ),
-              includeId: !dryRun,
-            ),
-            if (t.labelIds.isNotEmpty)
-              'labels': [for (final id in t.labelIds) labels.nameOf(id)],
-          }
-        // One entry per transfer, rendered from its source leg.
-        else if (t.amountMinor < 0)
-          view.transfer(t, byRef[t.linked]!, includeId: !dryRun),
-    ];
+              if (t.labelIds.isNotEmpty)
+                'labels': [for (final id in t.labelIds) labels.nameOf(id)],
+            };
+      rendered.add(line);
+    }
     final renderedNewLabels = [for (final l in newLabels) l.name];
+    final warnings = <Map<String, Object?>>[];
     if (!dryRun) {
       // Journal first (pending), so a write with an unknown outcome can
-      // still be checked and undone; ids are generated on the client.
+      // still be checked and undone; ids are generated on the client. The
+      // journal keeps the transactions without the record data (ADR-0019).
       final record = BatchRecord(
         batch: batch,
-        createdAt: _clock().toUtc(),
-        userId: (await ledger.account()).userId,
-        transactions: rendered,
+        createdAt: now,
+        userId: userId,
+        transactions: [
+          for (final line in rendered) {...line},
+        ],
         newLabels: renderedNewLabels,
       );
       await journal.save(record);
+      await _writePendingRecords(
+        store,
+        attachments,
+        [
+          for (final item in parsed)
+            (draft(item, recordInputs[item.index]), recordInputs[item.index]),
+        ],
+        journal: journal,
+        batch: record,
+        clock: () => _clock().toUtc(),
+      );
       try {
         await ledger.create(items, newLabels: newLabels);
       } on LedgerException catch (e) {
@@ -456,6 +507,13 @@ class LedgerCli {
         }
         record.status = BatchStatus.failed;
         await journal.save(record);
+        await _updateBatchRecords(
+          () => store,
+          batch,
+          [],
+          from: const {EntryStatus.pending},
+          to: EntryStatus.failed,
+        );
         rethrow;
       }
       record.status = BatchStatus.committed;
@@ -464,6 +522,22 @@ class LedgerCli {
       } on LedgerException {
         // The record stays "pending"; `list --batch` confirms it later.
       }
+      await _updateBatchRecords(
+        () => store,
+        batch,
+        warnings,
+        from: const {EntryStatus.pending},
+        to: EntryStatus.committed,
+      );
+    }
+    for (final item in parsed) {
+      if (recordInputs[item.index] case final recordInput?) {
+        rendered[parsed.indexOf(item)]['record'] = _renderRecordInput(
+          recordInput,
+          attachments,
+          transfer: item.isTransfer,
+        );
+      }
     }
     return {
       'dryRun': dryRun,
@@ -471,6 +545,7 @@ class LedgerCli {
       'count': rendered.length,
       'transactions': rendered,
       if (renderedNewLabels.isNotEmpty) 'newLabels': renderedNewLabels,
+      if (warnings.isNotEmpty) 'warnings': warnings,
     };
   }
 
@@ -512,13 +587,20 @@ class LedgerCli {
     final all = await _withTransferLegs(ledger, found);
     final otherLegs = all.skip(found.length).toList();
     final dryRun = r.flag('dry-run');
-    if (!dryRun) await ledger.delete([for (final t in all) t.ref]);
+    final warnings = <Map<String, Object?>>[];
+    int? recordsUndone;
+    if (!dryRun) {
+      await ledger.delete([for (final t in all) t.ref]);
+      recordsUndone = await _undoRecords([for (final t in all) t.id], warnings);
+    }
     return {
       'dryRun': dryRun,
       'count': all.length,
       'deleted': [for (final t in all) t.ref.toJson()],
       if (otherLegs.isNotEmpty)
         'otherTransferLegs': [for (final t in otherLegs) view.transaction(t)],
+      'recordsUndone': ?recordsUndone,
+      if (warnings.isNotEmpty) 'warnings': warnings,
     };
   }
 
@@ -542,10 +624,21 @@ class LedgerCli {
     // gone is refused.
     final all = await _withTransferLegs(ledger, txs);
     final dryRun = r.flag('dry-run');
+    final warnings = <Map<String, Object?>>[];
+    int? recordsUndone;
     if (!dryRun) {
       if (all.isNotEmpty) await ledger.delete([for (final t in all) t.ref]);
       record.undoneAt ??= _clock().toUtc();
       await journal.save(record);
+      // Records of a write with an unknown outcome are still pending.
+      recordsUndone = await _updateBatchRecords(
+        openRecords,
+        batch,
+        warnings,
+        from: const {EntryStatus.pending, EntryStatus.committed},
+        to: EntryStatus.undone,
+        softDelete: true,
+      );
     }
     return {
       'dryRun': dryRun,
@@ -556,6 +649,8 @@ class LedgerCli {
         for (final ref in record.refs)
           if (!found.contains(ref.id)) ref.toJson(),
       ],
+      'recordsUndone': ?recordsUndone,
+      if (warnings.isNotEmpty) 'warnings': warnings,
     };
   }
 
@@ -603,6 +698,36 @@ class LedgerCli {
   }
 
   // ----------------------------------------------------------------- helpers
+
+  /// Marks the live records of the deleted Spendee transactions [ids]
+  /// `undone` and soft-deletes them. A transfer's record is keyed by its
+  /// source leg, which `delete` always deletes together with the target
+  /// leg. Returns the number of changed records, or `null` with a warning.
+  Future<int?> _undoRecords(
+    List<String> ids,
+    List<Map<String, Object?>> warnings,
+  ) async {
+    try {
+      final store = openRecords();
+      var changed = 0;
+      for (final id in ids) {
+        final live = await store.entries(EntryQuery(spendeeTransactionId: id));
+        for (final e in live) {
+          final now = _clock().toUtc();
+          await store.updateEntry(
+            e.copyWith(status: EntryStatus.undone, deletedAt: () => now),
+          );
+          changed++;
+        }
+      }
+      return changed;
+    } on RecordStoreException catch (e) {
+      warnings.add(_warning(e));
+    } on StateError catch (e) {
+      warnings.add(_warning(e));
+    }
+    return null;
+  }
 
   /// Refuses to delete transfers and documents of an unknown shape
   /// (ADR-0005); nothing is deleted if any transaction is refused.
@@ -669,7 +794,7 @@ class LedgerCli {
     return items.any((i) => i is Map && i.containsKey('labels'));
   }
 
-  List<NewTransaction> _parseCreateInput(
+  List<_Item> _parseCreateInput(
     Object? input,
     _View view,
     _Labels labels,
@@ -703,16 +828,19 @@ class LedgerCli {
     if (list.isEmpty) {
       throw LedgerException('invalid_input', 'No transactions in the input.');
     }
-    final result = <NewTransaction>[];
+    final result = <_Item>[];
     final errors = <Map<String, Object?>>[];
     for (var i = 0; i < list.length; i++) {
       try {
         final item = list[i];
-        result.addAll(
-          item is Map && item['type'] == 'transfer'
-              ? _parseTransfer(item, view, newId)
-              : [_parseOne(item, view, labels, walletRef, newId)],
-        );
+        final legs = item is Map && item['type'] == 'transfer'
+            ? _parseTransfer(item, view, newId)
+            : [_parseOne(item, view, labels, walletRef, newId)];
+        final record = (item as Map)['record'];
+        if (record != null && record is! Map) {
+          throw LedgerException('invalid_input', '"record" must be an object.');
+        }
+        result.add(_Item(i, legs, record as Map?));
       } on LedgerException catch (e) {
         errors.add({'index': i, ...e.toJson()});
       }
@@ -747,6 +875,7 @@ class LedgerCli {
       'time',
       'note',
       'labels',
+      'record',
     }, 'transaction');
     if (item['type'] case final type? when type != 'regular') {
       throw LedgerException(
@@ -825,6 +954,7 @@ class LedgerCli {
       'date',
       'time',
       'note',
+      'record',
     }, 'transfer');
     LedgerWallet walletOf(String field) {
       final ref = item[field];
@@ -1065,6 +1195,9 @@ class _View {
   String? _walletName(String id) =>
       wallets.where((w) => w.id == id).firstOrNull?.name;
 
+  String? currencyOf(String walletId) =>
+      wallets.where((w) => w.id == walletId).firstOrNull?.currency;
+
   static T _resolve<T>(
     String ref,
     List<T> items, {
@@ -1229,6 +1362,9 @@ ledger <command> [options] [--pretty]
                                     WebP, PDF, max 20 MB) and link them
   record detach --id R | --transaction T --attachment A [--dry-run]
                                     unlink an attachment (id or sha256)
+  record repair [--batch B] [--dry-run]
+                                    bring records in step with the batch
+                                    journal; backfill committed batches
   source list [--all] [--wallet W]  payment sources (local store, no Spendee)
   source add --nickname N --kind bank_account|card|cash|other
              [--funding S] [--joint] [--wallet W] [--currency C]

@@ -59,7 +59,20 @@ class SqliteRecordStore implements RecordStore {
   ///
   /// The version is read inside each write transaction, so two processes
   /// opening a new database at the same time do not run a step twice.
+  /// Foreign key enforcement is off while the steps run (a step may rebuild
+  /// a table that others reference) and back on afterwards; each step must
+  /// pass `PRAGMA foreign_key_check` before it commits.
   static void migrate(Database db) {
+    final enforced = db.select('PRAGMA foreign_keys').first.columnAt(0) == 1;
+    db.execute('PRAGMA foreign_keys = OFF');
+    try {
+      _migrateSteps(db);
+    } finally {
+      if (enforced) db.execute('PRAGMA foreign_keys = ON');
+    }
+  }
+
+  static void _migrateSteps(Database db) {
     while (true) {
       try {
         db.execute('BEGIN IMMEDIATE');
@@ -82,6 +95,9 @@ class SqliteRecordStore implements RecordStore {
         }
         for (final statement in schemaMigrations[version]) {
           db.execute(statement);
+        }
+        if (db.select('PRAGMA foreign_key_check').isNotEmpty) {
+          throw StateError('step ${version + 1} leaves foreign key violations');
         }
         db.execute('PRAGMA user_version = ${version + 1}');
         db.execute('COMMIT');
@@ -323,10 +339,13 @@ class SqliteRecordStore implements RecordStore {
 
   void _checkTransaction(EntryRecord e) {
     if (e.isDeleted) return;
+    final ids = [e.spendeeTransactionId, ?e.transferTransactionId];
+    final marks = List.filled(ids.length, '?').join(', ');
     if (_exists(
-      'SELECT 1 FROM entries WHERE spendeeTransactionId = ? AND id <> ? '
-      'AND deletedAt IS NULL',
-      [e.spendeeTransactionId, e.id],
+      'SELECT 1 FROM entries WHERE id <> ? AND deletedAt IS NULL '
+      'AND (spendeeTransactionId IN ($marks) '
+      'OR transferTransactionId IN ($marks))',
+      [e.id, ...ids, ...ids],
     )) {
       _fail(
         RecordStoreErrors.duplicateTransaction,
@@ -345,15 +364,17 @@ class SqliteRecordStore implements RecordStore {
           _fail(RecordStoreErrors.duplicateId, 'Duplicate id ${e.id}.');
         }
         _checkSourceRef(e.paymentSourceId, 'Payment source');
+        _checkSourceRef(e.settlementSourceId, 'Settlement source');
         _checkTransaction(e);
         _db.execute(
           'INSERT INTO entries (id, createdAt, updatedAt, deletedAt, status, '
           'spendeeUserId, batchId, spendeeWalletId, spendeeTransactionId, '
           'type, amount, currency, date, time, payee, note, '
           'spendeeCategoryId, categoryName, walletName, paymentSourceId, '
-          'jointOverride) '
-          'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '
-          '?, ?)',
+          'jointOverride, transferWalletId, transferTransactionId, '
+          'transferWalletName, originalCurrency, originalAmount, '
+          'exchangeRate, paidAmount, settlementSourceId) '
+          'VALUES (${List.filled(29, '?').join(', ')})',
           [
             e.id,
             _ts(e.createdAt),
@@ -376,6 +397,14 @@ class SqliteRecordStore implements RecordStore {
             e.walletName,
             e.paymentSourceId,
             _boolOrNull(e.jointOverride),
+            e.transferWalletId,
+            e.transferTransactionId,
+            e.transferWalletName,
+            e.originalCurrency,
+            e.originalAmount,
+            e.exchangeRate,
+            e.paidAmount,
+            e.settlementSourceId,
           ],
         );
       }
@@ -708,11 +737,19 @@ EntryRecord _entryFromRow(Row r) => EntryRecord(
   time: r['time'] as String?,
   payee: r['payee'] as String?,
   note: r['note'] as String?,
-  spendeeCategoryId: r['spendeeCategoryId'] as String,
+  spendeeCategoryId: r['spendeeCategoryId'] as String?,
   categoryName: r['categoryName'] as String?,
   walletName: r['walletName'] as String?,
   paymentSourceId: r['paymentSourceId'] as String?,
   jointOverride: _parseBoolOrNull(r['jointOverride']),
+  transferWalletId: r['transferWalletId'] as String?,
+  transferTransactionId: r['transferTransactionId'] as String?,
+  transferWalletName: r['transferWalletName'] as String?,
+  originalCurrency: r['originalCurrency'] as String?,
+  originalAmount: r['originalAmount'] as int?,
+  exchangeRate: r['exchangeRate'] as String?,
+  paidAmount: r['paidAmount'] as int?,
+  settlementSourceId: r['settlementSourceId'] as String?,
 );
 
 Attachment _attachmentFromRow(Row r) => Attachment(
