@@ -10,18 +10,27 @@ String _recordErrorCode(String code) =>
 /// The `record` command group: read and edit the local entry record store
 /// (ADR-0011). These commands never talk to Spendee and need no login.
 class _RecordCommands {
-  _RecordCommands(this.store, this.location, this.files, this.clock);
+  _RecordCommands(
+    this.store,
+    this.location,
+    this.files,
+    this.clock,
+    this.journal,
+  );
 
   final RecordStore store;
   final String location;
   final AttachmentFiles files;
   final DateTime Function() clock;
 
+  /// The batch journal (ADR-0009), read by `record repair`.
+  final BatchJournal journal;
+
   Future<Map<String, Object?>> run(List<String> args) {
     if (args.isEmpty) {
       throw _UsageException(
-        'record needs a subcommand: list, show, update, delete, attach or '
-        'detach.',
+        'record needs a subcommand: list, show, update, delete, attach, '
+        'detach or repair.',
       );
     }
     final sub = args.removeAt(0);
@@ -32,6 +41,7 @@ class _RecordCommands {
       'delete' => _delete(args),
       'attach' => _attach(args),
       'detach' => _detach(args),
+      'repair' => _repair(args),
       _ => throw _UsageException('Unknown record subcommand "$sub".'),
     };
   }
@@ -186,6 +196,12 @@ class _RecordCommands {
           ? () => null
           : null,
     );
+    // Checked in the dry run too (for example a transfer has no payee).
+    try {
+      validateEntry(updated);
+    } on RecordStoreException catch (e) {
+      throw LedgerException(e.code, e.message);
+    }
     final dryRun = r.flag('dry-run');
     if (!dryRun) updated = await store.updateEntry(updated);
     return {
@@ -325,6 +341,209 @@ class _RecordCommands {
     };
   }
 
+  /// Brings the records in step with the batch journal and backfills
+  /// records for committed batches (ADR-0019, section `record repair`).
+  /// Reads only the journal and the store; idempotent.
+  Future<Map<String, Object?>> _repair(List<String> args) async {
+    final r =
+        (ArgParser()
+              ..addOption('batch')
+              ..addFlag('dry-run', negatable: false))
+            .parse(args);
+    LedgerCli._noRest(r);
+    final batchId = r.option('batch');
+    final List<BatchRecord> batches;
+    if (batchId != null) {
+      final one = await journal.load(validateBatchId(batchId));
+      if (one == null) {
+        throw LedgerException(
+          'unknown_batch',
+          'Batch "$batchId" is not in the journal (${journal.location}).',
+        );
+      }
+      batches = [one];
+    } else {
+      batches = (await journal.list()).reversed.toList(); // oldest first
+    }
+    final dryRun = r.flag('dry-run');
+    final actions = <Map<String, Object?>>[];
+    final counts = <String, int>{for (final a in _repairActions) a: 0};
+    for (final batch in batches) {
+      final created = <EntryRecord>[];
+      final createdActions = <Map<String, Object?>>[];
+      for (final t in batch.transactions) {
+        final (action, record) = await _repairOne(batch, t, created);
+        counts[action] = counts[action]! + 1;
+        if (action == 'unchanged') continue;
+        final line = {
+          'batch': batch.batch,
+          'transaction': ?_journalTransactionId(t),
+          'action': action,
+          'record': ?record?.id,
+        };
+        (action == 'created' ? createdActions : actions).add(line);
+      }
+      if (created.isNotEmpty && !dryRun) {
+        // A batch's backfill is stored whole or not at all.
+        await store.addEntries(created);
+      }
+      actions.addAll(createdActions);
+      if (dryRun) {
+        _pendingUpdates.clear();
+      } else {
+        await _applyUpdates();
+      }
+    }
+    return {
+      'dryRun': dryRun,
+      'store': location,
+      'journal': journal.location,
+      'batch': ?batchId,
+      'batches': batches.length,
+      'counts': counts,
+      'actions': actions,
+    };
+  }
+
+  static const _repairActions = [
+    'created',
+    'committed',
+    'failed',
+    'undone',
+    'unchanged',
+    'skipped_deleted',
+    'skipped_pending',
+    'mismatch',
+    'invalid',
+  ];
+
+  /// Updates decided by [_repairOne], applied after each batch.
+  final _pendingUpdates = <EntryRecord>[];
+
+  Future<void> _applyUpdates() async {
+    for (final e in _pendingUpdates) {
+      await store.updateEntry(e);
+    }
+    _pendingUpdates.clear();
+  }
+
+  static String? _journalTransactionId(Map<String, Object?> t) {
+    final key = t['type'] == 'transfer' ? t['from'] : t;
+    if (key is! Map) return null;
+    final id = key['id'];
+    return id is String && id.isNotEmpty ? id : null;
+  }
+
+  /// The repair action for one journal transaction, and the record it
+  /// concerns. New backfill records go to [created]; status changes to
+  /// [_pendingUpdates].
+  Future<(String, EntryRecord?)> _repairOne(
+    BatchRecord batch,
+    Map<String, Object?> t,
+    List<EntryRecord> created,
+  ) async {
+    final id = _journalTransactionId(t);
+    if (id == null) return ('invalid', null);
+    final records = await store.entries(
+      EntryQuery(spendeeTransactionId: id, includeDeleted: true),
+    );
+    final live = records.where((e) => !e.isDeleted).firstOrNull;
+    final undone = batch.undoneAt != null;
+    if (live == null) {
+      // The owner deleted the record on purpose: never recreate it.
+      if (records.isNotEmpty) return ('skipped_deleted', records.last);
+      if (undone || batch.status == BatchStatus.failed) {
+        return ('unchanged', null);
+      }
+      if (batch.status == BatchStatus.pending) return ('skipped_pending', null);
+      final entry = _backfill(batch, t);
+      if (entry == null) return ('invalid', null);
+      created.add(entry);
+      return ('created', entry);
+    }
+    final EntryStatus to;
+    if (undone) {
+      // A live `undone` record is only soft-deleted (manual edits).
+      if (live.status == EntryStatus.failed) return ('mismatch', live);
+      to = EntryStatus.undone;
+    } else {
+      switch (batch.status) {
+        case BatchStatus.pending:
+          return ('skipped_pending', live);
+        case BatchStatus.committed:
+          if (live.status == EntryStatus.committed) return ('unchanged', live);
+          if (live.status != EntryStatus.pending) return ('mismatch', live);
+          to = EntryStatus.committed;
+        case BatchStatus.failed:
+          if (live.status == EntryStatus.failed) return ('unchanged', live);
+          if (live.status != EntryStatus.pending) return ('mismatch', live);
+          to = EntryStatus.failed;
+      }
+    }
+    final now = clock();
+    _pendingUpdates.add(
+      live.copyWith(
+        status: to,
+        deletedAt: to == EntryStatus.undone ? () => now : null,
+      ),
+    );
+    return (to.name, live);
+  }
+
+  /// A `committed` record without payment source for a journal
+  /// transaction or transfer, or `null` when the journal entry cannot be
+  /// read.
+  EntryRecord? _backfill(BatchRecord batch, Map<String, Object?> t) {
+    String? text(Map<Object?, Object?> m, String key) {
+      final v = m[key];
+      return v is String && v.isNotEmpty ? v : null;
+    }
+
+    try {
+      final transfer = t['type'] == 'transfer';
+      final from = transfer ? t['from'] : t;
+      final to = transfer ? t['to'] : null;
+      if (from is! Map || (transfer && to is! Map)) return null;
+      final amountText = text(t, 'amount');
+      if (amountText == null) return null;
+      final amount = parseAmountMinor(amountText);
+      if (amount == 0) return null;
+      final now = clock();
+      final entry = EntryRecord(
+        id: newRecordId(),
+        createdAt: now,
+        updatedAt: now,
+        status: EntryStatus.committed,
+        spendeeUserId: batch.userId,
+        batchId: batch.batch,
+        spendeeWalletId: text(from, 'wallet') ?? '',
+        spendeeTransactionId: text(from, 'id') ?? '',
+        type: transfer
+            ? EntryType.transfer
+            : amount < 0
+            ? EntryType.expense
+            : EntryType.income,
+        amount: amount,
+        currency: text(t, 'currency') ?? '',
+        date: text(t, 'date') ?? '',
+        time: text(t, 'time'),
+        note: text(t, 'note'),
+        spendeeCategoryId: transfer ? null : text(t, 'category'),
+        categoryName: transfer ? null : text(t, 'categoryName'),
+        walletName: text(from, 'walletName'),
+        transferWalletId: transfer ? text(to! as Map, 'wallet') : null,
+        transferTransactionId: transfer ? text(to! as Map, 'id') : null,
+        transferWalletName: transfer ? text(to! as Map, 'walletName') : null,
+      );
+      validateEntry(entry);
+      return entry;
+    } on LedgerException {
+      return null;
+    } on RecordStoreException {
+      return null;
+    }
+  }
+
   // ----------------------------------------------------------------- helpers
 
   /// One attachment in the CLI contract: metadata and the stored path,
@@ -417,8 +636,14 @@ class _RecordCommands {
       'walletName': ?e.walletName,
       'transaction': e.spendeeTransactionId,
       'type': e.type.name,
-      'category': e.spendeeCategoryId,
+      'category': ?e.spendeeCategoryId,
       'categoryName': ?e.categoryName,
+      if (e.isTransfer)
+        'transfer': {
+          'wallet': e.transferWalletId,
+          'walletName': ?e.transferWalletName,
+          'transaction': e.transferTransactionId,
+        },
       'amount': formatMinor(e.amount),
       'currency': e.currency,
       'date': e.date,
@@ -427,23 +652,43 @@ class _RecordCommands {
       if (e.note != null && e.note!.isNotEmpty) 'note': e.note,
       'paymentSource': e.paymentSourceId == null
           ? null
-          : {
-              'id': e.paymentSourceId,
-              if (source != null) ...{
-                'nickname': source.nickname,
-                'kind': source.kind.code,
-                'joint': source.joint,
-                'active': source.isActive,
-              },
-            },
+          : _sourceRef(e.paymentSourceId!, source),
       'jointOverride': e.jointOverride,
       'joint': isJointEntry(e, source),
+      if (e.originalCurrency case final currency?)
+        'original': {
+          'currency': currency,
+          'amount': formatMinor(
+            e.originalAmount!,
+            digits: currencyMinorDigits(currency),
+          ),
+          'exchangeRate': e.exchangeRate,
+        },
+      if (e.paidAmount case final paid?) ...{
+        'paidAmount': formatMinor(paid),
+        'settlementSource': _sourceRef(
+          e.settlementSourceId!,
+          sources.byId[e.settlementSourceId],
+        ),
+      },
       'createdAt': e.createdAt.toIso8601String(),
       'updatedAt': e.updatedAt.toIso8601String(),
       'deletedAt': ?e.deletedAt?.toIso8601String(),
     };
   }
 }
+
+/// A payment source named by a record; the details are missing when the
+/// source no longer exists in the store.
+Map<String, Object?> _sourceRef(String id, PaymentSource? source) => {
+  'id': id,
+  if (source != null) ...{
+    'nickname': source.nickname,
+    'kind': source.kind.code,
+    'joint': source.joint,
+    'active': source.isActive,
+  },
+};
 
 /// All payment sources (retired and deleted included), for rendering and
 /// resolving `--source`.

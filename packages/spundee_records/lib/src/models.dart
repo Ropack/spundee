@@ -25,10 +25,14 @@ enum EntryStatus {
   );
 }
 
-/// Spendee transaction type.
+/// Type of an entry record: a Spendee expense or income, or a transfer
+/// between two wallets of the account (ADR-0017, ADR-0019).
 enum EntryType {
   expense,
-  income;
+  income,
+
+  /// Both legs of a Spendee transfer in one record, keyed by the source leg.
+  transfer;
 
   static EntryType parse(String value) => EntryType.values.firstWhere(
     (t) => t.name == value,
@@ -76,11 +80,19 @@ class EntryRecord {
     this.time,
     this.payee,
     this.note,
-    required this.spendeeCategoryId,
+    this.spendeeCategoryId,
     this.categoryName,
     this.walletName,
     this.paymentSourceId,
     this.jointOverride,
+    this.transferWalletId,
+    this.transferTransactionId,
+    this.transferWalletName,
+    this.originalCurrency,
+    this.originalAmount,
+    this.exchangeRate,
+    this.paidAmount,
+    this.settlementSourceId,
   });
 
   final String id;
@@ -96,12 +108,16 @@ class EntryRecord {
   /// Ledger batch id (ADR-0009 journal).
   final String batchId;
 
+  /// The Spendee wallet; for a transfer the source leg's wallet.
   final String spendeeWalletId;
+
+  /// The Spendee transaction id; for a transfer the source leg's id.
   final String spendeeTransactionId;
 
   final EntryType type;
 
-  /// Signed integer in minor units of [currency] (negative for expenses).
+  /// Signed integer in minor units of [currency] (negative for expenses,
+  /// positive for income and transfers).
   final int amount;
 
   /// ISO 4217 code, `CZK` for now.
@@ -119,7 +135,8 @@ class EntryRecord {
   /// The note as written to Spendee.
   final String? note;
 
-  final String spendeeCategoryId;
+  /// The Spendee category; empty for transfers, required otherwise.
+  final String? spendeeCategoryId;
 
   /// Category name snapshot at entry time.
   final String? categoryName;
@@ -134,7 +151,41 @@ class EntryRecord {
   /// from a personal source. `false`: personal although paid jointly.
   final bool? jointOverride;
 
+  /// Transfers only: the target leg's Spendee wallet.
+  final String? transferWalletId;
+
+  /// Transfers only: the target leg's Spendee transaction id.
+  final String? transferTransactionId;
+
+  /// Transfers only: target wallet name snapshot at entry time.
+  final String? transferWalletName;
+
+  /// ISO 4217 code the owner really paid in, when different from
+  /// [currency] (ADR-0018). Set together with [originalAmount] and
+  /// [exchangeRate].
+  final String? originalCurrency;
+
+  /// Signed integer in minor units of [originalCurrency], the same sign as
+  /// [amount].
+  final int? originalAmount;
+
+  /// Decimal text: units of [currency] per one unit of [originalCurrency],
+  /// as the owner used it.
+  final String? exchangeRate;
+
+  /// What the payment source really paid, in minor units of [currency],
+  /// when more than the owner's share in [amount] (shared-expense apps,
+  /// ADR-0018). Same sign as [amount], larger in absolute value.
+  final int? paidAmount;
+
+  /// The payment source (a shared-expense app) that holds the difference
+  /// `paidAmount - amount` as a receivable. Set exactly when [paidAmount]
+  /// is set.
+  final String? settlementSourceId;
+
   bool get isDeleted => deletedAt != null;
+
+  bool get isTransfer => type == EntryType.transfer;
 
   EntryRecord copyWith({
     DateTime? updatedAt,
@@ -171,6 +222,14 @@ class EntryRecord {
         ? paymentSourceId()
         : this.paymentSourceId,
     jointOverride: jointOverride != null ? jointOverride() : this.jointOverride,
+    transferWalletId: transferWalletId,
+    transferTransactionId: transferTransactionId,
+    transferWalletName: transferWalletName,
+    originalCurrency: originalCurrency,
+    originalAmount: originalAmount,
+    exchangeRate: exchangeRate,
+    paidAmount: paidAmount,
+    settlementSourceId: settlementSourceId,
   );
 
   @override
@@ -196,7 +255,15 @@ class EntryRecord {
       other.categoryName == categoryName &&
       other.walletName == walletName &&
       other.paymentSourceId == paymentSourceId &&
-      other.jointOverride == jointOverride;
+      other.jointOverride == jointOverride &&
+      other.transferWalletId == transferWalletId &&
+      other.transferTransactionId == transferTransactionId &&
+      other.transferWalletName == transferWalletName &&
+      other.originalCurrency == originalCurrency &&
+      other.originalAmount == originalAmount &&
+      other.exchangeRate == exchangeRate &&
+      other.paidAmount == paidAmount &&
+      other.settlementSourceId == settlementSourceId;
 
   @override
   int get hashCode => Object.hash(id, updatedAt, status, spendeeTransactionId);
@@ -427,6 +494,6 @@ class EntryAttachment {
 
 /// Whether [entry] is a joint expense: its `jointOverride` when set,
 /// otherwise the `joint` flag of its payment [source] (`false` when the
-/// source is unknown).
+/// source is unknown). A transfer is never joint (ADR-0017).
 bool isJointEntry(EntryRecord entry, PaymentSource? source) =>
-    entry.jointOverride ?? source?.joint ?? false;
+    !entry.isTransfer && (entry.jointOverride ?? source?.joint ?? false);

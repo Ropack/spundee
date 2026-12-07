@@ -467,6 +467,167 @@ void runStoreContract(StoreFactory open) {
     });
   });
 
+  group('transfers and ADR-0018 fields', () {
+    test('a transfer is stored with both legs and is never joint', () async {
+      await store.addPaymentSource(fakeSource(1, joint: true));
+      final transfer = fakeTransfer(1, paymentSourceId: fakeId(1));
+      await store.addEntries([transfer]);
+      final read = await store.entry(transfer.id);
+      expect(read, transfer);
+      expect(read!.spendeeCategoryId, isNull);
+      expect(await store.isJoint(transfer.id), isFalse);
+    });
+
+    test('a transfer leg id is unique among live entries', () async {
+      await store.addEntries([fakeTransfer(1)]);
+      // Another record for the target leg, as a regular transaction.
+      expect(
+        () => store.addEntries([fakeEntry(2, transactionId: 'tx-test-1-in')]),
+        throwsStoreError(RecordStoreErrors.duplicateTransaction),
+      );
+      expect(
+        () => store.addEntries([
+          EntryRecord(
+            id: fakeId(1003),
+            createdAt: t0,
+            updatedAt: t0,
+            status: EntryStatus.pending,
+            spendeeUserId: 'user-test-1',
+            batchId: 'batch-test-2',
+            spendeeWalletId: 'wallet-test-3',
+            spendeeTransactionId: 'tx-test-3-out',
+            type: EntryType.transfer,
+            amount: 100,
+            currency: 'CZK',
+            date: '2030-01-15',
+            transferWalletId: 'wallet-test-1',
+            transferTransactionId: 'tx-test-1-out',
+          ),
+        ]),
+        throwsStoreError(RecordStoreErrors.duplicateTransaction),
+      );
+      await store.deleteEntry(fakeId(1001));
+      await store.addEntries([fakeEntry(2, transactionId: 'tx-test-1-in')]);
+    });
+
+    test('rejects invalid transfers', () async {
+      for (final bad in [
+        fakeTransfer(1, amount: -100),
+        withExtras(fakeTransfer(1), spendeeCategoryId: 'category-test-1'),
+        withExtras(fakeTransfer(1), payee: 'Example Shop'),
+        fakeTransfer(1).copyWith(jointOverride: () => true),
+        withExtras(
+          fakeTransfer(1),
+          originalCurrency: 'EUR',
+          originalAmount: 100,
+          exchangeRate: '25',
+        ),
+        // An expense with transfer fields, or without category.
+        withExtras(fakeEntry(1), spendeeCategoryId: ''),
+      ]) {
+        expect(
+          () => store.addEntries([bad]),
+          throwsStoreError(RecordStoreErrors.invalidRecord),
+          reason: '$bad',
+        );
+      }
+    });
+
+    test('keeps foreign currency and shared-expense fields', () async {
+      await store.addPaymentSource(fakeSource(1));
+      await store.addPaymentSource(
+        fakeSource(2, kind: PaymentSourceKind.other),
+      );
+      final entry = withExtras(
+        fakeEntry(1, paymentSourceId: fakeId(1)),
+        originalCurrency: 'EUR',
+        originalAmount: -491,
+        exchangeRate: '25.14',
+        paidAmount: -37035,
+        settlementSourceId: fakeId(2),
+      );
+      await store.addEntries([entry]);
+      expect(await store.entry(entry.id), entry);
+    });
+
+    test('validates foreign currency and shared-expense fields', () async {
+      await store.addPaymentSource(fakeSource(1));
+      final e = fakeEntry(1, paymentSourceId: fakeId(1));
+      for (final bad in [
+        withExtras(e, originalCurrency: 'EUR'),
+        withExtras(
+          e,
+          originalCurrency: 'CZK',
+          originalAmount: -10,
+          exchangeRate: '1',
+        ),
+        withExtras(
+          e,
+          originalCurrency: 'EUR',
+          originalAmount: 10,
+          exchangeRate: '25',
+        ),
+        withExtras(
+          e,
+          originalCurrency: 'EUR',
+          originalAmount: -10,
+          exchangeRate: '0.000',
+        ),
+        withExtras(
+          e,
+          originalCurrency: 'EUR',
+          originalAmount: -10,
+          exchangeRate: '25,1',
+        ),
+        withExtras(e, paidAmount: -20000),
+        withExtras(e, paidAmount: -12345, settlementSourceId: fakeId(2)),
+        withExtras(e, paidAmount: 20000, settlementSourceId: fakeId(2)),
+        withExtras(e, paidAmount: -20000, settlementSourceId: fakeId(1)),
+        withExtras(
+          fakeEntry(2, type: EntryType.income, amount: 100),
+          paidAmount: 200,
+          settlementSourceId: fakeId(2),
+        ),
+      ]) {
+        expect(
+          () => store.addEntries([bad]),
+          throwsStoreError(RecordStoreErrors.invalidRecord),
+          reason: '$bad',
+        );
+      }
+      expect(
+        () => store.addEntries([
+          withExtras(e, paidAmount: -20000, settlementSourceId: fakeId(9)),
+        ]),
+        throwsStoreError(RecordStoreErrors.notFound),
+      );
+    });
+
+    test('update keeps the ADR-0018 and transfer fields', () async {
+      await store.addPaymentSource(
+        fakeSource(2, kind: PaymentSourceKind.other),
+      );
+      final entry = withExtras(
+        fakeEntry(1),
+        originalCurrency: 'JPY',
+        originalAmount: -1000,
+        exchangeRate: '0.15',
+        paidAmount: -20000,
+        settlementSourceId: fakeId(2),
+      );
+      await store.addEntries([entry, fakeTransfer(2)]);
+      final updated = await store.updateEntry(
+        entry.copyWith(status: EntryStatus.committed),
+      );
+      expect(updated.originalAmount, -1000);
+      expect(updated.settlementSourceId, fakeId(2));
+      final transfer = await store.updateEntry(
+        fakeTransfer(2).copyWith(status: EntryStatus.committed),
+      );
+      expect(transfer.transferTransactionId, 'tx-test-2-in');
+    });
+  });
+
   group('joint rule', () {
     test('follows the payment source unless overridden', () async {
       final personal = fakeSource(1);

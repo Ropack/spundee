@@ -76,11 +76,13 @@ class MemoryRecordStore implements RecordStore {
 
   void _checkTransaction(EntryRecord e, Iterable<EntryRecord> others) {
     if (e.isDeleted) return;
+    final ids = {e.spendeeTransactionId, ?e.transferTransactionId};
     final clash = others.any(
       (o) =>
           o.id != e.id &&
           !o.isDeleted &&
-          o.spendeeTransactionId == e.spendeeTransactionId,
+          (ids.contains(o.spendeeTransactionId) ||
+              ids.contains(o.transferTransactionId)),
     );
     if (clash) {
       _fail(
@@ -177,6 +179,7 @@ class MemoryRecordStore implements RecordStore {
         _fail(RecordStoreErrors.duplicateId, 'Duplicate id ${e.id}.');
       }
       _checkSourceRef(e.paymentSourceId);
+      _checkSourceRef(e.settlementSourceId);
       _checkTransaction(e, [..._entries.values, ...batch.values]);
       batch[e.id] = e;
     }

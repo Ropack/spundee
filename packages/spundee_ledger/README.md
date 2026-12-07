@@ -61,9 +61,9 @@ given by **id or by name** (case-insensitive, must be unique; only active catego
 | `list --from D --to D [--wallet W]` | `transactions: [Transaction]`, both days inclusive, sorted by time |
 | `list --batch B` | Current state of a created batch: `status`, `undoneAt` (if undone), `transactions` that still exist, `missing` refs |
 | `batches [--limit N]` | Recent batches from the journal (default 20, newest first), each with `status` |
-| `create --file F [--wallet W] [--batch B] [--new-label L ...] [--dry-run]` | `batch`, `transactions: [Transaction \| Transfer]`, `newLabels: [name]` (only when labels are created), see [Labels](#labels) and [Transfers](#transfers) |
-| `delete --wallet W --id T [--id T2 ...] [--dry-run]` | `deleted: [{wallet, id}]`; all ids must exist and be safe to delete. Label links go too. A transfer leg takes its other leg along: `otherTransferLegs: [Transaction]` lists the added legs. |
-| `undo-batch --batch B [--dry-run]` | `deleted: [Transaction]` (both legs of each transfer), `alreadyGone: [{wallet, id}]`. Label links go too; labels stay. |
+| `create --file F [--wallet W] [--batch B] [--new-label L ...] [--dry-run]` | `batch`, `transactions: [Transaction \| Transfer]` (with `record` when the input had one), `newLabels: [name]` (only when labels are created), `warnings` (see [Recording entries](#recording-entries)), see [Labels](#labels) and [Transfers](#transfers) |
+| `delete --wallet W --id T [--id T2 ...] [--dry-run]` | `deleted: [{wallet, id}]`; all ids must exist and be safe to delete. Label links go too. A transfer leg takes its other leg along: `otherTransferLegs: [Transaction]` lists the added legs. `recordsUndone`, `warnings` (not in a dry run). |
+| `undo-batch --batch B [--dry-run]` | `deleted: [Transaction]` (both legs of each transfer), `alreadyGone: [{wallet, id}]`. Label links go too; labels stay. `recordsUndone`, `warnings` (not in a dry run). |
 | `record list --from D --to D [filters]` | Entry records in a date range, see [Entry records](#entry-records) |
 | `record list --batch B [filters]` | Entry records of one batch |
 | `record show --id R`, `record show --transaction T` | `record: Record` with `attachments` |
@@ -71,6 +71,7 @@ given by **id or by name** (case-insensitive, must be unique; only active catego
 | `record delete --id R [--dry-run]` (or `--transaction T`) | `deleted: Record` (soft delete; Spendee is not touched) |
 | `record attach --id R --file F [--file F2 ...] [--dry-run]` (or `--transaction T`) | `record`, `transaction`, `attached: [Attachment]`, see [Receipt attachments](#receipt-attachments) |
 | `record detach --id R --attachment A [--dry-run]` (or `--transaction T`) | `record`, `transaction`, `detached: Attachment` |
+| `record repair [--batch B] [--dry-run]` | `counts`, `actions`: brings the records in step with the journal and backfills committed batches, see [Recording entries](#recording-entries) |
 | `source list [--all] [--wallet W]` | Payment sources and wallet defaults, see [Payment sources](#payment-sources) |
 | `source add --nickname N --kind K [options] [--dry-run]` | `source: Source`, `previousDefault` when the wallet default moved |
 | `source update --source S [changes] [--dry-run]` | `before: Source`, `source: Source`, `previousDefault` when the wallet default moved |
@@ -115,8 +116,9 @@ or a JSON array of transactions, or a single transaction object. Fields per tran
 | `wallet` | no* | Wallet id or name; *required unless given at the top level or with `--wallet` |
 | `labels` | no | Array of label ids or names, see [Labels](#labels) |
 | `type` | no | `regular` (default) or `transfer`, see [Transfers](#transfers) |
+| `record` | no | What Spendee cannot hold (payment source, payee, receipts, ...), see [Recording entries](#recording-entries) |
 
-Unknown fields are an error (Spendee has no payee field; put the payee in `note`). All items are
+Unknown fields are an error (Spendee has no payee field: put the payee in `note`, and in `record.payee` for the record store). All items are
 validated first (including the wallet currency's exchange rate, also in a dry run); if any is
 invalid, nothing is written and `error.details` lists `[{index, code, message}]` for every
 invalid item. A valid batch is written in **one atomic
@@ -141,6 +143,7 @@ in the same list as regular transactions:
 | `from`, `to` | yes | Wallet ids or names; two different writable wallets with the **same currency** (otherwise `invalid_transfer`, `wallet_read_only` or `currency_mismatch`) |
 | `amount` | yes | Positive; it leaves `from` and arrives in `to` |
 | `date`, `time`, `note` | | As for transactions |
+| `record` | no | See [Recording entries](#recording-entries); a transfer record has only `paymentSource` and `attachments` |
 
 A transfer has no category and no labels (the web app does not attach labels to transfers);
 `category`, `labels` and `wallet` are refused. `create` writes two documents, one leg per
@@ -158,6 +161,81 @@ output and the journal show the transfer as **one** entry:
 
 `delete` and `undo-batch` delete both legs together. A leg whose other leg is missing or does not
 link back is refused with `unpaired_transfer` (delete it in the Spendee app).
+
+### Recording entries
+
+Every transaction and transfer that `create` writes also gets one **entry record** in the local
+record store ([ADR-0011](../../docs/decisions/0011-entry-record-store.md),
+[ADR-0019](../../docs/decisions/0019-record-entries-on-create.md)), with or without a `record`
+object in the input. The optional `record` object per item:
+
+| Field | Meaning |
+|---|---|
+| `paymentSource` | Payment source id or nickname (see [Payment sources](#payment-sources)); must be active (`payment_source_inactive`). |
+| `jointOverride` | `true`, `false` or `null` (default: joint follows the source). Not for transfers. |
+| `payee` | Non-empty text, trimmed. Not for transfers. |
+| `attachments` | Array of file paths (receipt photos or PDFs), checked and copied like `record attach`. |
+| `originalCurrency`, `originalAmount`, `exchangeRate` | All three or none (else `missing_field`). The currency the owner really paid in (ISO 4217, not the wallet's), the **positive** amount in it (the sign comes from the type; decimals follow ISO 4217: none for JPY, three for KWD), and the rate used, CZK per unit, kept as decimal text (`"25,12"` becomes `"25.12"`). `amount` stays what Spendee gets. Not for transfers. |
+| `paidAmount`, `settlementSource` | Both or none; expenses only. What the payment source really paid (positive, wallet currency, larger than `amount`, which is the owner's share), and the active source of kind `other` (a shared-expense app) that holds the difference (else `invalid_settlement_source`). |
+
+```json
+{"wallet": "Peněženka", "category": "Food & Drink", "amount": 370.35, "date": "2030-11-30",
+ "record": {"paymentSource": "test-card", "payee": "Example Shop",
+            "attachments": ["C:\\Users\\me\\.claude\\uploads\\abc\\1-image.jpg"],
+            "originalCurrency": "EUR", "originalAmount": 14.74, "exchangeRate": "25.125",
+            "paidAmount": 740.70, "settlementSource": "test-app"}}
+```
+
+The dry run checks the record data too and shows it as `record` in each preview line that had
+one: `paymentSource: {id, nickname, kind}`, `jointOverride`, `joint`, `payee`,
+`attachments: [{sha256, mediaType, sizeBytes, originalName, path}]` (`path` is where the copy
+will be stored; the source path is never kept), `original: {currency, amount, exchangeRate}`,
+`paidAmount`, `settlementSource: {id, nickname}`. Invalid record data fails like invalid
+transactions: `invalid_input` with `details: [{index, code, message}]`; store rule violations
+have the code `invalid_record`. The journal keeps the transactions without the `record` object.
+
+Write order: journal `pending`, records `pending` (and attachments copied), Spendee commit,
+journal `committed`, records `committed`.
+
+- If the records cannot be written before the commit, `create` fails with
+  **`record_write_failed`** (`details: {batch, code}` with the store's code): nothing was
+  written to Spendee and the batch is `failed`, so its id can be used again.
+- If Spendee refuses the write, the records become `failed` with the batch. After
+  `write_unknown` they stay `pending` until `list --batch` confirms the batch.
+- If the store fails **after** a successful Spendee change (`create`, `undo-batch`, `delete`,
+  `list --batch`), the command still succeeds and adds
+  `warnings: [{code: "record_update_failed", message}]`. After `create`, `undo-batch` and
+  `list --batch`, run `record repair`: the journal knows the change. `delete` does not touch the
+  journal, so repair cannot fix it there: the warning also has `transactions` (the Spendee ids
+  that key the records; a transfer by its source leg) and the message says to run
+  `record delete --transaction T` for each of them that still has a live record.
+- `undo-batch` sets the batch's `pending` and `committed` records to `undone` and soft-deletes
+  them; `delete` does the same for the records of the deleted transactions (a transfer's record
+  goes with either leg). `recordsUndone` says how many records changed.
+
+**`record repair [--batch B] [--dry-run]`** reads only the journal and the store (no Spendee, no
+login) and is safe to repeat. For each transaction of each journal batch (or of `B`), matched by
+its Spendee id (a transfer by its `from` leg):
+
+| Journal batch | No record | Live record | Only deleted records |
+|---|---|---|---|
+| `committed`, not undone | `created`: a `committed` record without payment source (backfill) | `pending` becomes `committed` | `skipped_deleted` |
+| undone | `unchanged` | `pending`, `committed` or `undone` becomes `undone` and deleted | `skipped_deleted` |
+| `failed` | `unchanged` | `pending` becomes `failed` | `skipped_deleted` |
+| `pending` | `skipped_pending` (run `list --batch B` first) | `skipped_pending` | `skipped_deleted` |
+
+Other combinations are reported as `mismatch` and left alone; a journal entry that cannot be read
+is `invalid`. A record the owner deleted with `record delete` is never recreated. Result:
+`batches` (how many were read), `counts: {created, committed, failed, undone, unchanged,
+skipped_deleted, skipped_pending, mismatch, invalid}` and `actions: [{batch, transaction,
+action, record}]` (all but `unchanged`; ids only). A dry run shows the same and writes nothing.
+
+The journal does not know about transactions deleted later with `ledger delete` or in the
+Spendee app. The backfill therefore creates a `committed` record for every transaction of a
+committed, not-undone batch, also for one that no longer exists in Spendee. Before the first
+real run on an existing journal, compare the `created` actions of `record repair --dry-run` with
+`list --batch B` of each batch (ids missing in Spendee), and after the run remove the extra
+records with `record delete --transaction T`.
 
 ### Labels
 
@@ -210,8 +288,8 @@ The `record` commands read and edit the local entry record store
 created through the CLI, with what Spendee cannot hold (payment source, joint flag, payee,
 attachments, batch id). They work offline: they never call Spendee and need no login. Every
 result has `store`, the database path. Records of every Spendee account are listed; `account`
-says which one a record belongs to. Recording on `create` and `undo-batch` comes with TREK-87;
-until then the store holds only what was written to it otherwise.
+says which one a record belongs to. `create`, `undo-batch` and `delete` keep the records in step
+(see [Recording entries](#recording-entries)).
 
 **Record** (output):
 
@@ -229,9 +307,15 @@ until then the store holds only what was written to it otherwise.
 - `id` is the record id; `transaction` is the Spendee transaction id; `account` is the Spendee
   user id.
 - `status` is `pending`, `committed`, `failed` or `undone` (relative to the Spendee batch).
+- `type` is `expense`, `income` or `transfer`. A transfer record is keyed by its source leg
+  (`wallet`, `transaction`), has a positive `amount`, no `category`, and adds
+  `transfer: {wallet, walletName, transaction}` for the target leg. It is never joint.
 - `amount` is a decimal string, negative for expenses (as in Transaction). `walletName` and
-  `categoryName` are snapshots from entry time. `time`, `payee`, `note` and the snapshots are left
-  out when empty.
+  `categoryName` are snapshots from entry time. `time`, `payee`, `note`, `category` and the
+  snapshots are left out when empty.
+- `original: {currency, amount, exchangeRate}` appears when the owner paid in another currency;
+  `paidAmount` and `settlementSource` (like `paymentSource`) appear for a shared-expense payment
+  ([ADR-0018](../../docs/decisions/0018-payment-source-registry.md)).
 - `paymentSource` is `null` when unknown. `active` is `false` for a retired or deleted source;
   its `nickname`, `kind` and `joint` are missing if the source no longer exists in the store.
 - `jointOverride` is `null` (joint follows the source), `true` or `false`. `joint` is the result:
@@ -271,7 +355,9 @@ contents), see [Receipt attachments](#receipt-attachments).
 | `--payee P`, `--no-payee` | Set (trimmed, non-empty) or clear the payee. |
 
 `--dry-run` returns the changed record without saving it. Amount, date, category and the other
-Spendee fields are never changed here: they mirror Spendee.
+Spendee fields are never changed here: they mirror Spendee. The foreign currency and
+shared-expense fields are set by `create` only. A transfer record takes no payee and no joint
+override (`invalid_record`, also in a dry run).
 
 `record delete` soft-deletes one record (`deletedAt` is set, the status stays). It does **not**
 delete the Spendee transaction; use `delete` or `undo-batch` for that.
@@ -397,6 +483,10 @@ always deleted together (see [Transfers](#transfers)).
 (refused, nothing written), `write_unknown` (outcome unknown, see Batches),
 `token_refresh_failed`,
 `spendee_login_failed`, `unexpected_response`, `build_failed` (wrapper).
+
+`create` adds `record_write_failed` (store failure before the Spendee write; nothing written)
+and `invalid_settlement_source`; the warning code `record_update_failed` (in `warnings`) marks a
+store failure after a successful Spendee change.
 
 Record commands add: `unknown_record`, `ambiguous_record`, `record_deleted`,
 `unknown_payment_source`, `ambiguous_payment_source`, `payment_source_inactive`,

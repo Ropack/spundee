@@ -119,6 +119,88 @@ void main() {
       db.close();
     });
 
+    test('migrates a version 2 database and keeps entries and links', () async {
+      final path = dbPath();
+      final db = sqlite3.open(path);
+      db.execute('PRAGMA foreign_keys = ON');
+      for (final step in schemaMigrations.take(2)) {
+        for (final statement in step) {
+          db.execute(statement);
+        }
+      }
+      db.execute('PRAGMA user_version = 2');
+      const ts = '2030-01-01T08:00:00.000000Z';
+      db.execute(
+        "INSERT INTO payment_sources VALUES (?, ?, ?, NULL, 'test-old', "
+        "'card', NULL, 1, 'wallet-test-1', NULL, NULL, 0)",
+        [fakeId(1), ts, ts],
+      );
+      db.execute(
+        'INSERT INTO entries VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, '
+        '?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [
+          fakeId(1001),
+          ts,
+          ts,
+          'committed',
+          'user-test-1',
+          'batch-test-1',
+          'wallet-test-1',
+          'tx-test-1',
+          'expense',
+          -12345,
+          'CZK',
+          '2030-01-15',
+          '12:30',
+          'Example Shop',
+          'test note',
+          'category-test-1',
+          'Test Category',
+          'Test Wallet',
+          fakeId(1),
+          1,
+        ],
+      );
+      db.execute(
+        "INSERT INTO attachments VALUES (?, ?, ?, NULL, ?, 'image/jpeg', 10, "
+        'NULL)',
+        [fakeId(5001), ts, ts, 'a' * 64],
+      );
+      db.execute('INSERT INTO entry_attachments VALUES (?, ?, ?, NULL, ?, ?)', [
+        fakeId(9001),
+        ts,
+        ts,
+        fakeId(1001),
+        fakeId(5001),
+      ]);
+      db.close();
+
+      final store = SqliteRecordStore.open(path);
+      expect(store.userVersion, schemaVersion);
+      final entry = (await store.entry(fakeId(1001)))!;
+      expect(entry.amount, -12345);
+      expect(entry.paymentSourceId, fakeId(1));
+      expect(entry.jointOverride, isTrue);
+      expect(entry.transferTransactionId, isNull);
+      expect(await store.attachmentsOf(fakeId(1001)), hasLength(1));
+      // Foreign keys are enforced again after the migration.
+      expect(store.database.select('PRAGMA foreign_keys').first.columnAt(0), 1);
+      expect(
+        () => store.linkAttachment(fakeId(1001), fakeId(5999)),
+        throwsStoreError(RecordStoreErrors.notFound),
+      );
+      expect(
+        () => store.database.execute(
+          'INSERT INTO entry_attachments VALUES (?, ?, ?, NULL, ?, ?)',
+          [fakeId(9002), ts, ts, fakeId(1999), fakeId(5001)],
+        ),
+        throwsA(isA<SqliteException>()),
+      );
+      // The rebuilt table takes transfers.
+      await store.addEntries([fakeTransfer(2)]);
+      await store.close();
+    });
+
     test('refuses a database from a newer schema', () {
       final path = dbPath();
       final db = sqlite3.open(path);

@@ -216,6 +216,8 @@ bool _validDate(String value) {
   return parsed != null && parsed.toIso8601String().startsWith(value);
 }
 
+final _rate = RegExp(r'^\d{1,9}(\.\d{1,12})?$');
+
 /// Throws [RecordStoreErrors.invalidRecord] when a field of [e] is invalid.
 /// Checks only the record itself, not references to other records.
 void validateEntry(EntryRecord e) {
@@ -225,18 +227,28 @@ void validateEntry(EntryRecord e) {
     (e.batchId, 'batchId'),
     (e.spendeeWalletId, 'spendeeWalletId'),
     (e.spendeeTransactionId, 'spendeeTransactionId'),
-    (e.spendeeCategoryId, 'spendeeCategoryId'),
   ]) {
     if (value.trim().isEmpty) _invalid('$field must not be empty.');
   }
   if (!_currency.hasMatch(e.currency)) {
     _invalid('currency "${e.currency}" is not an ISO 4217 code.');
   }
-  if (e.type == EntryType.expense && e.amount > 0) {
-    _invalid('An expense amount must not be positive.');
-  }
-  if (e.type == EntryType.income && e.amount < 0) {
-    _invalid('An income amount must not be negative.');
+  switch (e.type) {
+    case EntryType.expense when e.amount > 0:
+      _invalid('An expense amount must not be positive.');
+    case EntryType.income when e.amount < 0:
+      _invalid('An income amount must not be negative.');
+    case EntryType.transfer:
+      _validateTransfer(e);
+    case EntryType.expense || EntryType.income:
+      if (e.spendeeCategoryId == null || e.spendeeCategoryId!.trim().isEmpty) {
+        _invalid('spendeeCategoryId must not be empty.');
+      }
+      if (e.transferWalletId != null ||
+          e.transferTransactionId != null ||
+          e.transferWalletName != null) {
+        _invalid('Only a transfer has transfer fields.');
+      }
   }
   if (!_validDate(e.date)) _invalid('date "${e.date}" is not YYYY-MM-DD.');
   if (e.time != null && !_time.hasMatch(e.time!)) {
@@ -244,6 +256,87 @@ void validateEntry(EntryRecord e) {
   }
   if (e.paymentSourceId != null) {
     _checkId(e.paymentSourceId!, 'paymentSourceId');
+  }
+  _validateOriginal(e);
+  _validatePaid(e);
+}
+
+void _validateTransfer(EntryRecord e) {
+  if (e.amount <= 0) _invalid('A transfer amount must be positive.');
+  if (e.spendeeCategoryId != null || e.categoryName != null) {
+    _invalid('A transfer has no category.');
+  }
+  final wallet = e.transferWalletId;
+  final transaction = e.transferTransactionId;
+  if (wallet == null || wallet.trim().isEmpty) {
+    _invalid('A transfer needs transferWalletId.');
+  }
+  if (transaction == null || transaction.trim().isEmpty) {
+    _invalid('A transfer needs transferTransactionId.');
+  }
+  if (wallet == e.spendeeWalletId) {
+    _invalid('A transfer needs two different wallets.');
+  }
+  if (transaction == e.spendeeTransactionId) {
+    _invalid('A transfer needs two different transaction ids.');
+  }
+  if (e.payee != null) _invalid('A transfer has no payee.');
+  if (e.jointOverride != null) _invalid('A transfer is never joint.');
+  if (e.originalCurrency != null ||
+      e.originalAmount != null ||
+      e.exchangeRate != null) {
+    _invalid('A transfer has no original currency.');
+  }
+}
+
+void _validateOriginal(EntryRecord e) {
+  final set = [
+    e.originalCurrency,
+    e.originalAmount,
+    e.exchangeRate,
+  ].where((v) => v != null).length;
+  if (set == 0) return;
+  if (set != 3) {
+    _invalid(
+      'originalCurrency, originalAmount and exchangeRate are set together.',
+    );
+  }
+  final currency = e.originalCurrency!;
+  if (!_currency.hasMatch(currency)) {
+    _invalid('originalCurrency "$currency" is not an ISO 4217 code.');
+  }
+  if (currency == e.currency) {
+    _invalid('originalCurrency must differ from currency.');
+  }
+  final amount = e.originalAmount!;
+  if (amount == 0 || (amount < 0) != (e.amount < 0) || e.amount == 0) {
+    _invalid('originalAmount must be non-zero with the sign of amount.');
+  }
+  final rate = e.exchangeRate!;
+  if (!_rate.hasMatch(rate) || !RegExp('[1-9]').hasMatch(rate)) {
+    _invalid('exchangeRate "$rate" is not a positive decimal.');
+  }
+}
+
+void _validatePaid(EntryRecord e) {
+  final paid = e.paidAmount;
+  final settlement = e.settlementSourceId;
+  if (paid == null && settlement == null) return;
+  if (paid == null || settlement == null) {
+    _invalid('paidAmount and settlementSourceId are set together.');
+  }
+  if (e.type != EntryType.expense) {
+    _invalid('Only an expense has paidAmount.');
+  }
+  if (paid >= 0 || paid.abs() <= e.amount.abs()) {
+    _invalid(
+      'paidAmount must have the sign of amount and be larger in absolute '
+      'value.',
+    );
+  }
+  _checkId(settlement, 'settlementSourceId');
+  if (settlement == e.paymentSourceId) {
+    _invalid('settlementSourceId must differ from paymentSourceId.');
   }
 }
 
