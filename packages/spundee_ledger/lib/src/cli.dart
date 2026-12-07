@@ -591,7 +591,11 @@ class LedgerCli {
     int? recordsUndone;
     if (!dryRun) {
       await ledger.delete([for (final t in all) t.ref]);
-      recordsUndone = await _undoRecords([for (final t in all) t.id], warnings);
+      recordsUndone = await _undoRecords([
+        // A transfer's record is keyed by its source (outgoing) leg.
+        for (final t in all)
+          if (!t.isTransfer || t.amount.startsWith('-')) t.id,
+      ], warnings);
     }
     return {
       'dryRun': dryRun,
@@ -699,10 +703,12 @@ class LedgerCli {
 
   // ----------------------------------------------------------------- helpers
 
-  /// Marks the live records of the deleted Spendee transactions [ids]
-  /// `undone` and soft-deletes them. A transfer's record is keyed by its
-  /// source leg, which `delete` always deletes together with the target
-  /// leg. Returns the number of changed records, or `null` with a warning.
+  /// Marks the live `pending` and `committed` records of the deleted Spendee
+  /// transactions [ids] `undone` and soft-deletes them. A transfer's record
+  /// is keyed by its source leg, which `delete` always deletes together with
+  /// the target leg. Returns the number of changed records, or `null` with a
+  /// warning. The journal does not know about `delete`, so `record repair`
+  /// cannot fix a failure here: the warning names `record delete` instead.
   Future<int?> _undoRecords(
     List<String> ids,
     List<Map<String, Object?>> warnings,
@@ -713,6 +719,10 @@ class LedgerCli {
       for (final id in ids) {
         final live = await store.entries(EntryQuery(spendeeTransactionId: id));
         for (final e in live) {
+          if (e.status != EntryStatus.pending &&
+              e.status != EntryStatus.committed) {
+            continue;
+          }
           final now = _clock().toUtc();
           await store.updateEntry(
             e.copyWith(status: EntryStatus.undone, deletedAt: () => now),
@@ -721,10 +731,19 @@ class LedgerCli {
         }
       }
       return changed;
-    } on RecordStoreException catch (e) {
-      warnings.add(_warning(e));
-    } on StateError catch (e) {
-      warnings.add(_warning(e));
+    } on Object catch (e) {
+      if (e is! RecordStoreException && e is! StateError) rethrow;
+      warnings.add({
+        ..._warning(
+          e,
+          fix:
+              'Run `record delete --transaction T` for each of these Spendee '
+              'transaction ids that still has a live record: '
+              '${ids.join(', ')}. `record repair` cannot do it: the journal '
+              'does not know about `delete`.',
+        ),
+        'transactions': ids,
+      });
     }
     return null;
   }

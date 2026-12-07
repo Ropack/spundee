@@ -503,6 +503,49 @@ void main() {
       expect(expense.isDeleted, isFalse);
     });
 
+    test('delete reports a store failure with the record delete fix', () async {
+      final h = await _harness();
+      final created = await _create(h, '[${_expense()}, $_transfer]');
+      _storeLastCommit(h.fake);
+      final lines = listOf(created, 'transactions');
+      final expenseId = lines[0]['id']! as String;
+      final from = (lines[1]['from']! as Map)['id']! as String;
+      final into = (lines[1]['to']! as Map)['id']! as String;
+      h.recordsError = const RecordStoreException(
+        RecordStoreErrors.storeBusy,
+        'made-up lock',
+      );
+      final (code, out) = await h.run([
+        'delete',
+        '--wallet',
+        'Spořicí',
+        '--id',
+        into,
+      ]);
+      expect(code, 0, reason: h.lines.single);
+      expect(out.containsKey('recordsUndone'), isFalse);
+      final warning = listOf(out, 'warnings').single;
+      expect(warning['code'], 'record_update_failed');
+      expect(warning['message'], contains('record delete --transaction'));
+      expect(warning['message'], isNot(contains('Run `record repair`')));
+      // Only the source leg keys the transfer record.
+      expect(warning['transactions'], [from]);
+
+      // The suggested fix works; repair would leave the record live.
+      h.recordsError = null;
+      final (_, repaired) = await h.run(['record', 'repair']);
+      expect((repaired['counts']! as Map)['undone'], 0);
+      final (fixed, _) = await h.run([
+        'record',
+        'delete',
+        '--transaction',
+        from,
+      ]);
+      expect(fixed, 0, reason: h.lines.last);
+      final live = await h.records.entries(const EntryQuery());
+      expect(live.single.spendeeTransactionId, expenseId);
+    });
+
     test('a dry run delete does not touch the records', () async {
       final h = Harness();
       final created = await _create(h, '[${_expense()}]');

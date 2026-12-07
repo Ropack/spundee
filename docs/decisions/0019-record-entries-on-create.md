@@ -132,7 +132,11 @@ Spendee commit; journal `committed`; store `committed`.
 - `write_unknown`: both stay `pending`. When `list --batch` finds all transactions, it sets the
   journal and the records to `committed`.
 - Store failure after the commit, in `undo-batch` or in `delete`: the command succeeds and adds
-  `warnings: [{code: "record_update_failed", message}]`; `record repair` brings the store in step.
+  `warnings: [{code: "record_update_failed", message}]`. After `create`, `undo-batch` and
+  `list --batch`, `record repair` brings the store in step from the journal. `delete` does not
+  change the journal, so repair cannot see it: its warning lists the Spendee ids that key the
+  records (`transactions`; a transfer by its source leg) and says to run
+  `record delete --transaction T` for each one that still has a live record.
 - `undo-batch` sets the batch's live `pending` and `committed` records to `undone` and
   soft-deletes them; `delete` does the same for the records of the deleted transactions
   (a transfer's record is found by either leg).
@@ -146,7 +150,7 @@ batch `B`), matched by its Spendee id (a transfer by its source leg):
 | Journal batch | No record | Live record | Only deleted records |
 |---|---|---|---|
 | `committed`, not undone | **create** a `committed` record without payment source (backfill) | `pending` becomes `committed` | skip |
-| undone (`undoneAt` set) | skip | `pending` or `committed` becomes `undone` and deleted | skip |
+| undone (`undoneAt` set) | skip | `pending`, `committed` or `undone` becomes `undone` and deleted | skip |
 | `failed` | skip | `pending` becomes `failed` | skip |
 | `pending` (outcome unknown) | skip, reported; run `list --batch B` first | unchanged, reported | skip |
 
@@ -155,6 +159,13 @@ in the journal are not touched. A journal entry that cannot be read (missing fie
 currency) is reported and skipped. A soft-deleted record means the owner removed it on purpose,
 so repair never recreates it. The result lists the actions with ids only, plus counts per action;
 a dry run shows the same without writing.
+
+The journal does not know about transactions deleted later with `ledger delete` or in the
+Spendee app, so the backfill creates a `committed` record for them too. Before the owner's first
+real run on an existing journal, compare the `created` actions of `record repair --dry-run` with
+`list --batch B` (ids missing in Spendee) and remove the extra records afterwards with
+`record delete --transaction T`. Checking Spendee from repair would need a login, which repair
+avoids on purpose.
 
 ## Consequences
 

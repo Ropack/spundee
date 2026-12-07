@@ -79,12 +79,15 @@ const _recordWriteFailed = 'record_write_failed';
 /// Warning code of a store failure after the Spendee write succeeded.
 const _recordUpdateFailed = 'record_update_failed';
 
-Map<String, Object?> _warning(Object error) => {
+/// The `record_update_failed` warning for [error]. [fix] says how the owner
+/// brings the store in step; by default `record repair`, which works when
+/// the journal knows the change (create, undo-batch, list --batch).
+Map<String, Object?> _warning(Object error, {String? fix}) => {
   'code': _recordUpdateFailed,
   'message':
       'The Spendee change succeeded, but the entry records could not be '
       'updated (${error is RecordStoreException ? error.message : error}). '
-      'Run `record repair` to bring them in step with the journal.',
+      '${fix ?? 'Run `record repair` to bring them in step with the journal.'}',
 };
 
 /// Resolves and checks the `record` objects of [items], and checks the

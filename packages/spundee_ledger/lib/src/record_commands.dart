@@ -461,17 +461,11 @@ class _RecordCommands {
       created.add(entry);
       return ('created', entry);
     }
-    final EntryStatus? to;
+    final EntryStatus to;
     if (undone) {
-      to = live.status == EntryStatus.undone
-          ? null
-          : live.status == EntryStatus.pending ||
-                live.status == EntryStatus.committed
-          ? EntryStatus.undone
-          : null;
-      if (to == null && live.status != EntryStatus.undone) {
-        return ('mismatch', live);
-      }
+      // A live `undone` record is only soft-deleted (manual edits).
+      if (live.status == EntryStatus.failed) return ('mismatch', live);
+      to = EntryStatus.undone;
     } else {
       switch (batch.status) {
         case BatchStatus.pending:
@@ -486,7 +480,6 @@ class _RecordCommands {
           to = EntryStatus.failed;
       }
     }
-    if (to == null) return ('unchanged', live);
     final now = clock();
     _pendingUpdates.add(
       live.copyWith(
