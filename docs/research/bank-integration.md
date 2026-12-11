@@ -69,6 +69,24 @@ What it is: the official REST API of Trading 212, in beta.
 - **Verdict**: good for cash deposits, withdrawals and interest (useful for transfers and the
   investments epic EPIC-11). Not a usable card feed: no merchant, and card rows are not confirmed.
 
+#### Card payments in the Trading 212 API (TREK-103)
+
+Checked with the read-only import CLI (`packages/spundee_invest`, ADR-0020).
+
+- **Docs (2026-12-11)**: `GET /api/v0/equity/history/transactions` still lists only the types
+  `WITHDRAW`, `DEPOSIT`, `FEE`, `TRANSFER`, `INTEREST_ON_FREE_CASH` and `LENDING_INTEREST`, with
+  the fields `amount`, `currency`, `dateTime`, `reference` and `type`. Card payments are not
+  documented there.
+- **Owner's real account**: pending. After the owner's first `tool\invest.cmd sync`,
+  `tool\invest.cmd status` lists the transaction types with counts (`transactions.byType`) and
+  the field names seen in real items (`apiFieldNames.transaction`), never values. The answer is
+  recorded here and on TREK-57 and TREK-60.
+- **Activity statement CSV**: public descriptions of the export show card rows
+  (`Card debit`, `Card credit`, `Spending cashback`) with `Merchant name` and
+  `Merchant category` columns. The CLI imports them as cash transactions of type `CARD_DEBIT`,
+  `CARD_CREDIT` and `SPENDING_CASHBACK` (merchant only in the raw row). To be confirmed on the
+  owner's real export.
+
 ### 2. PSD2 account information (direct bank API)
 
 Under PSD2, banks must open account information (AIS) APIs, but only to **licensed third-party
