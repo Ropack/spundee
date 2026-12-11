@@ -29,4 +29,7 @@ jobs:
       - name: Test the entry record store
         run: dart test
         working-directory: packages/spundee_records
+      - name: Test the Trading 212 import
+        run: dart test
+        working-directory: packages/spundee_invest
       - run: flutter build web --release

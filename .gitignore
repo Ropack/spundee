@@ -73,3 +73,9 @@ entry/CLAUDE.local.md
 
 # Entry preferences of one Spendee account (TREK-95, ADR-0015)
 entry/preferences.md
+# Invest CLI build output (tool/invest.cmd)
+packages/spundee_invest/build/
+# Never commit real broker exports (TREK-103). Synthetic test fixtures are
+# the only CSV files allowed in that package.
+packages/spundee_invest/**/*.csv
+!packages/spundee_invest/test/fixtures/*.csv
