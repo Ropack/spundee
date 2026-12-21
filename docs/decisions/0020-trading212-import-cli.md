@@ -1,6 +1,6 @@
 # ADR-0020: Local read-only Trading 212 import CLI before the backend
 
-- **Status**: Proposed
+- **Status**: Accepted (owner, 2026-12-21)
 - **Date**: 2026-12-11
 - **Trekker**: TREK-103 (EPIC-11)
 
