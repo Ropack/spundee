@@ -1,0 +1,20 @@
+name: spundee_invest
+description: >-
+  Read-only Trading 212 history import (Public API and activity statement
+  CSV) into a local SQLite store, and the `invest` CLI used from Claude chat
+  sessions (ADR-0020). Pure Dart, no Flutter.
+publish_to: 'none'
+version: 0.1.0
+
+environment:
+  sdk: ^3.13.4
+
+resolution: workspace
+
+dependencies:
+  ffi: ^2.1.0
+  http: ^1.2.0
+  sqlite3: ^3.9.2
+
+dev_dependencies:
+  test: ^1.25.0
