@@ -50,7 +50,22 @@ void main() {
     List<Object?> rules(String kind) =>
         (permissions[kind] as List<Object?>?) ?? const [];
 
-    for (final command in ['create', 'delete', 'undo-batch']) {
+    const writes = [
+      'create',
+      'delete',
+      'undo-batch',
+      // Local writes to the record store and the payment source registry
+      // (ADR-0018, ADR-0019): the chat yes plus the prompt, like Spendee writes.
+      'record attach',
+      'record detach',
+      'record update',
+      'record delete',
+      'record repair',
+      'source add',
+      'source update',
+      'source retire',
+    ];
+    for (final command in writes) {
       expect(
         rules('ask'),
         contains('PowerShell(..\\tool\\ledger.cmd $command:*)'),
@@ -65,7 +80,14 @@ void main() {
       expect(rules('deny'), contains('Bash(../tool/ledger.cmd $command:*)'));
     }
     // Read-only commands the skill runs at the start of every session.
-    for (final command in ['wallets', 'categories', 'labels']) {
+    for (final command in [
+      'wallets',
+      'categories',
+      'labels',
+      'source list',
+      'record list',
+      'record show',
+    ]) {
       expect(
         rules('allow'),
         contains('PowerShell(..\\tool\\ledger.cmd $command:*)'),
@@ -73,13 +95,7 @@ void main() {
       expect(rules('allow'), contains('Bash(../tool/ledger.cmd $command:*)'));
     }
     for (final rule in rules('allow').cast<String>()) {
-      for (final command in [
-        'create',
-        'delete',
-        'undo-batch',
-        'login',
-        'logout',
-      ]) {
+      for (final command in [...writes, 'login', 'logout']) {
         expect(
           rule,
           isNot(contains('ledger.cmd $command')),
@@ -151,7 +167,10 @@ void main() {
     expect(rows, isNotEmpty);
     for (final cells in rows) {
       final value = cells[2];
-      if (value == 'Wallet' || value == 'Category' || value == 'Labels') {
+      if (value == 'Wallet' ||
+          value == 'Category' ||
+          value == 'Labels' ||
+          value == 'Payment source') {
         continue;
       }
       expect(
@@ -196,6 +215,31 @@ void main() {
       File('entry/preferences.example.md').readAsStringSync(),
       contains('ATM withdrawal'),
       reason: 'The template names the wallet ATM withdrawals come from',
+    );
+  });
+
+  test('entry/ captures the entry record (ADR-0018, ADR-0019)', () {
+    final skill = File('entry/.claude/skills/spendee-entry/SKILL.md')
+        .readAsStringSync();
+    for (final text in [
+      '## Entry records (ADR-0011, ADR-0018, ADR-0019)',
+      'source list',
+      '"record": {',
+      'jointOverride',
+      'attachments',
+      'originalCurrency',
+      'paidAmount',
+      'settlementSource',
+      'Never read session transcripts',
+      'record_write_failed',
+    ]) {
+      expect(skill, contains(text));
+    }
+    final template = File('entry/preferences.example.md').readAsStringSync();
+    expect(
+      template,
+      contains('## Words and shops to payment sources'),
+      reason: 'Sources live in the registry; preferences keep only hints',
     );
   });
 }

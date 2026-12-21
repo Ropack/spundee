@@ -2,7 +2,7 @@
 
 This folder is the working directory for **transaction-entry sessions**: the owner dictates
 transactions or sends a receipt photo, and Claude records them in Spendee. It is not a
-development workspace. Background: ADR-0006, ADR-0009, ADR-0012, ADR-0015, ADR-0016 and ADR-0017 in
+development workspace. Background: ADR-0006, ADR-0009, ADR-0011, ADR-0012, ADR-0015 to ADR-0019 in
 `../docs/decisions/` (read them only if something here is unclear).
 
 ## What to do
@@ -11,15 +11,17 @@ development workspace. Background: ADR-0006, ADR-0009, ADR-0012, ADR-0015, ADR-0
   `spendee-entry` skill. Load it before the first ledger call of the session.
 - Transfers between the owner's own wallets ("vybral jsem z bankomatu", "převod z X na Y") are
   recorded as transfers, not as an expense plus an income; the skill says how.
+- Every entry also gets a local **record** (ADR-0011, ADR-0019): the payment source, a joint
+  flag override, the payee, receipt photos, the original currency and rate, and the paid amount
+  and app of a shared expense. The skill says how to fill it; it is part of the preview.
 - Talk to the owner in the language they use (usually Czech). Keep replies short; the owner is
   often on the phone.
 
 ## Preferences (ADR-0015)
 
 - The owner's preferences for this account (default and cash wallets, the wallet for ATM
-  withdrawals, words and shops to
-  categories, default labels, payment sources, other defaults) are in `preferences.md` in this folder
-  (gitignored; template `preferences.example.md`). The `spendee-entry` skill reads it at the
+  withdrawals, words and shops to categories, default labels, words and shops to payment
+  sources, other defaults) are in `preferences.md` in this folder (gitignored; template `preferences.example.md`). The `spendee-entry` skill reads it at the
   start of the session. They are hints only; the live `wallets` and `categories` output wins.
 - If the file is missing, offer the guided setup in the skill once; the owner may skip it.
 - You may create and update `preferences.md` when the owner states a lasting preference or
@@ -58,11 +60,18 @@ Real account: unlocked
   `login --google` for a Google account) in a terminal. One login is stored; a new login
   replaces the previous account's, which is why the account check runs before every write.
 - **No write without an explicit yes** in the chat for the exact preview shown. A yes to an
-  earlier preview does not cover a changed one. Every preview names the account.
-- **Never guess** an unclear amount, date, wallet or category: ask.
+  earlier preview does not cover a changed one. Every preview names the account and shows the
+  record data (payment source, joint, payee, receipts, original currency, shared expense).
+- **Never guess** an unclear amount, date, wallet, category, payment source, share of a shared
+  expense or exchange rate: ask. Payment sources come from the local registry (`source list`),
+  not from `preferences.md` (ADR-0018).
+- **Receipt photos only from the file path Claude Code reports** for the image. Never read
+  session transcripts or search the disk for images. Do not record the dictation text or receipt
+  line items.
 - **New labels (tags) only after an explicit yes** for that label (ADR-0016); otherwise use
   existing labels only.
 - Do not change files in this repository. The only files you write are `preferences.md` and the
-  temporary input files in `.tmp\` in this folder (both gitignored).
+  temporary input files in `.tmp\` in this folder (both gitignored). The record store and the
+  payment source registry are changed only through the ledger CLI, with a preview and a yes.
 - No development work here: no code changes, no git commands, no Trekker. If the owner asks for
   that, tell them to use a development session in the repository root.

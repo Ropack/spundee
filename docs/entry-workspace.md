@@ -9,9 +9,9 @@ need and is isolated from the app-development setup of this repository.
 |---|---|
 | `entry/CLAUDE.md` | Instructions for entry sessions: the account mode and the `Real account:` lock line (ADR-0012; `unlocked` since TREK-38), hard rules (no write without an explicit yes, ledger only through `..\tool\ledger.cmd`, no development work). |
 | `entry/CLAUDE.local.md` | **Owner only, gitignored.** The account mode of this PC: `Mode` (`test` or `real`) and the expected accounts (`userId`, `email`). Template: `entry/CLAUDE.local.example.md`. |
-| `entry/.claude/skills/spendee-entry/SKILL.md` | The entry procedure: extract, duplicate check (±2 days, three groups), dry-run preview, explicit yes, write, batch id, undo; preferences and the guided setup. |
-| `entry/preferences.md` | **Gitignored.** Preferences of this PC's Spendee account: default and cash wallets, words and shops to categories, payment sources, other defaults ([Preferences](#preferences)). Template: `entry/preferences.example.md`. |
-| `entry/.claude/settings.json` | Isolation settings (below) and permissions: read-only ledger commands allowed, writes always asked, `login` and `logout` denied. |
+| `entry/.claude/skills/spendee-entry/SKILL.md` | The entry procedure: extract, duplicate check (±2 days, three groups), dry-run preview with the record data, explicit yes, write, batch id, undo; entry records (payment source, joint, payee, receipts, foreign currency, shared-expense apps); preferences and the guided setup. |
+| `entry/preferences.md` | **Gitignored.** Preferences of this PC's Spendee account: default and cash wallets, words and shops to categories, words and shops to payment sources, other defaults ([Preferences](#preferences)). Template: `entry/preferences.example.md`. |
+| `entry/.claude/settings.json` | Isolation settings (below) and permissions: read-only ledger commands allowed, writes (Spendee and the local record store) always asked, `login` and `logout` denied. |
 | `entry/.tmp/` | Temporary `create` input files (gitignored). |
 
 ## Using it
@@ -65,21 +65,52 @@ Decided in [ADR-0015](decisions/0015-local-entry-preferences.md). The repository
 every user has their own Spendee account, so committed files in `entry/` hold only generic
 rules. Everything specific to one account lives in `entry/preferences.md` (gitignored):
 
-- **What**: the default wallet, the cash wallet, which card goes to which wallet, payment
-  sources and a joint account (nicknames only, until the TREK-86 registry), words, shops and
-  receipt items to categories, other defaults. The structure is in the committed template
+- **What**: the default wallet, the cash wallet, which card goes to which wallet, words, shops
+  and receipt items to categories, words and shops to payment sources, other defaults. The
+  payment sources themselves, the joint account and the default source per wallet are in the
+  registry of the local record store (`ledger source list`,
+  [ADR-0018](decisions/0018-payment-source-registry.md)), not in this file. The structure is in the committed template
   `entry/preferences.example.md`, which has placeholders instead of names.
 - **How it is used**: the `spendee-entry` skill reads it at the start of a session. It holds
   hints only; the live `wallets` and `categories` output wins, and a hint that names something
   that does not exist is ignored. A `Set up for:` email that differs from `whoami` is pointed out.
 - **Guided setup**: when the file is missing, Claude offers it once ("nastav preference" starts
   it any time). It reads the account with `whoami`, `wallets` and `categories` only (no write, no
-  dry run, no `login`), asks about wallets, cards, payment sources and the joint account, proposes
+  dry run, no `login`), plus `labels` and `source list`; asks about wallets, cards and words
+  that point to a payment source, names wallets without a default source, proposes
   a mapping of the template's word groups to the account's categories, writes the file and
   shows a short summary.
 - **Who edits it**: the owner, and Claude whenever the owner states a lasting preference
   ("zapamatuj si…") or agrees to remember a correction. Claude reports each change in one line;
   there is no approval per change. `entry/CLAUDE.local.md` (the account lock) stays owner-only.
+
+## Entry records
+
+Decided in [ADR-0011](decisions/0011-entry-record-store.md),
+[ADR-0018](decisions/0018-payment-source-registry.md) and
+[ADR-0019](decisions/0019-record-entries-on-create.md); the skill implements it (TREK-88).
+Every entry also gets a record in the local store on the PC (`%APPDATA%\spundee\records`),
+filled through the `record` object of each `create` input item:
+
+- **Payment source**: from the dictation, a receipt or a `preferences.md` hint, else the
+  wallet's default from `source list`; with no default and no hint Claude asks. The owner can
+  leave it empty.
+- **Joint**: follows the source; `jointOverride` only when the owner says otherwise. No shares,
+  no payer.
+- **Payee** and **receipt photos**: the photo path is the one Claude Code reports for the image
+  (phone over Remote Control: `%USERPROFILE%\.claude\uploads\...`; desktop app:
+  `%TEMP%\claude\...\images\...`). Without a reported path Claude says so and offers to resend
+  from the phone or attach later with `record attach`. Claude never reads session transcripts.
+- **Foreign currency**: Spendee gets the CZK amount the owner chose; the record keeps the
+  original currency, amount and rate. Claude never looks up a rate.
+- **Shared-expense apps**: case A (someone paid for the owner) records the owner's share paid
+  from the app; case B (the owner paid for others) records the share, the whole `paidAmount` and
+  the app as `settlementSource`.
+- Not stored: the dictation text and receipt line items.
+
+The dry run resolves the record data, and the preview shows it under each line, so the explicit
+yes covers it. Later changes (`record attach`, `record update`, `source add|update|retire`) are
+local writes with their own dry run, preview and yes.
 
 ## Permissions
 
@@ -88,8 +119,8 @@ rules. Everything specific to one account lives in `entry/preferences.md` (gitig
 
 | List | Commands | Why |
 |---|---|---|
-| `allow` | `whoami`, `wallets`, `categories`, `list`, `batches`, `record list`, `record show` | Read-only; no prompt. |
-| `ask` | `create`, `delete`, `undo-batch` | The tool-permission prompt is a second safeguard after the chat yes. |
+| `allow` | `whoami`, `wallets`, `categories`, `labels`, `list`, `batches`, `record list`, `record show`, `source list` | Read-only; no prompt. |
+| `ask` | `create`, `delete`, `undo-batch`; the local writes `record attach`, `record detach`, `record update`, `record delete`, `record repair`, `source add`, `source update`, `source retire` | The tool-permission prompt is a second safeguard after the chat yes. |
 | `deny` | `login`, `logout` | Only the owner logs in, in their own terminal. |
 
 The `ask` rules are explicit on purpose. Without them, a write would also prompt (it is not
@@ -154,3 +185,28 @@ codes), a short recheck passed: dry run, create, `list --batch` with `status: co
 skill's handling of it follows the contract in `packages/spundee_ledger/README.md`.
 
 All test transactions were deleted; the test account is back to its previous state.
+
+## Entry record check (2026-12-07, fixtures)
+
+TREK-88 checked the skill's record steps with the ledger CLI against the fake Spendee backend
+and a temporary record store and attachment folder (the package test harness, made-up data;
+the PC's CLI was logged in to the real account, so nothing ran against Spendee):
+
+1. `source add` of a card (default of the cash wallet), an app (`other`) and a joint account;
+   `source list` returned the card under `defaults`.
+2. One skill-shaped input file with five items: an expense with source, payee and a JPEG under
+   an `uploads` path; case B (`paidAmount` 1200, share 400, `settlementSource` the app); a
+   foreign-currency expense (45 EUR × 25.12 = 1 130.40 CZK) with `jointOverride: true` and no
+   source; case A (source the app); a transfer with a source. The dry run showed every `record`
+   as the preview needs it (`paidAmount` and `original.amount` are signed like `amount`, which
+   the skill shows unsigned) and copied no file.
+3. `create` wrote the batch; `record list --batch` showed five `committed` records.
+4. `record attach` (dry run, then real) linked a PNG from an `images` path later;
+   `record update --joint yes --dry-run` showed the change; `record show` listed both files.
+5. `undo-batch` reported `recordsUndone: 5`; `record list --batch --deleted` showed them
+   `undone`.
+
+**Still to do with the owner** (needs the Spendee test account logged in, which only the owner
+can do): the same flow in an entry session from the phone over Remote Control, with a receipt
+photo sent from the phone, a dry run, a write, `record show` with the attachment, then
+`undo-batch`.

@@ -3,10 +3,10 @@
 <!--
 Template for entry/preferences.md (gitignored, ADR-0015). It holds the preferences of one
 Spendee account: default wallets, words and shops to categories, default labels (tags),
-payment sources, other defaults. The `spendee-entry` skill fills it in with a guided setup ("nastav preference") and
+words and shops to payment sources, other defaults. The `spendee-entry` skill fills it in with a guided setup ("nastav preference") and
 updates it when you state a preference in the chat ("zapamatuj si ..."). You can edit it too.
 
-Hints only: the live `wallets`, `categories` and `labels` output always wins. A hint that names a
+Hints only: the live `wallets`, `categories`, `labels` and `source list` output always wins. A hint that names a
 wallet, category or label that does not exist is ignored and Claude asks instead.
 
 This template is committed, so it must stay generic: no wallet, category or label names, emails
@@ -26,12 +26,16 @@ Set up for: `<email from whoami>`
 
 An ATM withdrawal is recorded as a transfer from that wallet to the cash wallet.
 
-## Payment sources and joint account
+## Words and shops to payment sources
 
-Nicknames only, never account or card numbers. Moves to the payment source registry once it
-exists (TREK-86).
+The payment sources themselves (nicknames, joint account, the default source of each wallet)
+are in the registry of the local record store (`ledger source list`, ADR-0018), not here. This
+table holds only hints that point to a source when the dictation does not name one. Nicknames
+only, never account or card numbers.
 
-- `<nickname>`: `<what it is, which wallet, joint or not>`
+| Words, shops or payment method | Payment source |
+|---|---|
+| `<words or shop, for example a shop always paid by one card>` | `<source nickname>` |
 
 ## Words and shops to categories (expense)
 

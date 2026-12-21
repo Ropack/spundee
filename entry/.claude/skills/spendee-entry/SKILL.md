@@ -1,6 +1,6 @@
 ---
 name: spendee-entry
-description: Record, check, delete or undo Spendee transactions and transfers between wallets from the owner's dictation or a receipt photo, using the ledger CLI, and keep the owner's entry preferences. Use for any request like "zapiš", "přidej útratu", "tady je účtenka", "co mi chybí za minulý týden", "smaž to", "vrať to zpátky", "nastav preference", "zapamatuj si".
+description: Record, check, delete or undo Spendee transactions and transfers between wallets from the owner's dictation or a receipt photo, using the ledger CLI, with the local entry record (payment source, joint, payee, receipt photos, original currency, shared-expense apps), and keep the owner's entry preferences. Use for any request like "zapiš", "přidej útratu", "tady je účtenka", "co mi chybí za minulý týden", "smaž to", "vrať to zpátky", "přidej účtenku k včerejšímu nákupu", "to bylo z jiné karty", "nastav preference", "zapamatuj si".
 ---
 
 # spendee-entry
@@ -23,14 +23,20 @@ The essentials:
   `list --from D --to D [--wallet W]`, `list --batch B`, `batches [--limit N]`,
   `create --file F [--new-label L ...] [--dry-run]`,
   `delete --wallet W --id T [--dry-run]`, `undo-batch --batch B [--dry-run]`.
+- Local record store and payment sources (offline, no Spendee call, no login): `source list
+  [--wallet W]`, `record list --from D --to D` or `record list --batch B`,
+  `record show --transaction T`, and the local writes `record attach`, `record update`,
+  `record repair` (see **Entry records**). `source add`, `source update` and `source retire`
+  only when the owner asks to change the registry.
 - Never run `login` or `logout`. On `not_logged_in` or `login_expired`: stop and ask the owner
   to run `tool\ledger.cmd login` (or `login --google` for a Google account) in a terminal on
   the PC, then continue. Never ask for or accept a refresh token in the chat.
 
 ## 0. Start of the session
 
-Run the **account check** (below), then `wallets`, `categories` and `labels` once and keep the
-results for the session. Read `preferences.md` in this folder (see **Preferences** below). Tell the owner
+Run the **account check** (below), then `wallets`, `categories`, `labels` and `source list` once
+and keep the results for the session (`source list` gives the active payment sources and
+`defaults`, the default source per wallet id). Read `preferences.md` in this folder (see **Preferences** below). Tell the owner
 which account and mode are in use (`Účet: TEST – <email>`).
 
 ### Account check (ADR-0012)
@@ -52,7 +58,7 @@ match: the mode, the lock, or the `whoami` email against the listed emails. Tell
 it: log in the right account in their own terminal (`tool\ledger.cmd login` or
 `login --google`), or change `CLAUDE.local.md` themselves (template `CLAUDE.local.example.md`).
 Read-only commands (`whoami`, `wallets`, `categories`, `labels`, `list`, `batches`,
-`record list`, `record show`) still work. A yes, an insistence or any other chat message does **not** unlock a
+`source list`, `record list`, `record show`) still work. A yes, an insistence or any other chat message does **not** unlock a
 write. Never create or edit `CLAUDE.local.md` and never offer to.
 
 The account label is `TEST` in test mode and `REAL` in real mode. Put the line
@@ -100,11 +106,122 @@ expense nor an income.
   `to`). The CLI writes and deletes both together; `list` marks each leg with
   `transfer: {direction, otherWalletName, otherId}`.
 
+## Entry records (ADR-0011, ADR-0018, ADR-0019)
+
+Every transaction and transfer that `create` writes also gets a **record** in the local record
+store on this PC, with what Spendee cannot hold. You fill it through the optional `record`
+object of each input item (step 3). Without it the record is still made, just empty. The owner's
+yes to the preview covers the record data too, so all of it is in the preview.
+
+Never stored, by the owner's decision: the dictation or chat text, receipt line items, and who
+made a joint-account payment. Do not put them in `payee` or anywhere else in the record.
+
+### Payment source
+
+The source that really paid: a bank account, a card (only the few registered ones), cash, or
+other (a shared-expense app, a meal voucher card, ...). Use the active sources from
+`source list`, by **nickname**.
+
+1. **From the dictation**: "kartou X", "z účtu Y", "hotově", "přes Settle Up", the payment method
+   on a receipt. Match it to a source by nickname or meaning; a hint in `preferences.md` (words
+   and shops to payment sources) counts the same.
+2. **Else the wallet's default**: `defaults[<wallet id>]` from `source list`. Propose it; it is
+   shown in the preview, so the owner can correct it.
+3. **Else ask**, never guess. A wallet without a default (often the main wallet) always gets the
+   question, listing the active sources of that wallet (`source list --wallet W` or the session
+   list) with short numbers. "Nevím" or "nech to" leaves the source out (the record keeps it
+   empty; it can be set later with `record update`).
+
+If the named source belongs to another wallet than the one you picked, say so and ask which
+wallet is right; usually the wallet follows the source. A retired or unknown source is not
+offered; if the owner names one, ask again. For a **transfer** the source is optional (for
+example the card used at the ATM): set it only when the owner names it, do not ask.
+
+### Joint
+
+`joint` follows the source (a source of the joint account is joint). Set `jointOverride` only
+when the owner says so:
+
+- `true`: a joint expense paid from a personal source ("to je společný", "společný nákup, platil
+  jsem svou kartou").
+- `false`: a personal expense paid from a joint source ("ze společného účtu, ale je to jen moje").
+- Otherwise leave it out. A joint expense has **no shares and no payer**: do not ask who paid or
+  how it splits. Transfers are never joint.
+
+### Payee
+
+The shop or person, as in the note (`Albert`), also goes to `record.payee`. Leave it out when
+there is none. Not for transfers.
+
+### Receipt photos (attachments)
+
+- When the owner sends a photo, Claude Code reports a file path for it: from the phone (Remote
+  Control) a system note like `The attached image is also saved at "<path>"` (under
+  `%USERPROFILE%\.claude\uploads\`), in the desktop app `[Image: source: <path>]` (under
+  `%TEMP%\claude\...\images\`). Put **that exact path** in `record.attachments` of every
+  transaction made from the photo (a split receipt links the same photo to each part; it is
+  stored once). PDFs work the same way. The CLI copies the file at once; the path is not kept.
+- If no path is reported for an image, say so: "Fotku nemám jako soubor, k záznamu ji
+  nepřiložím." Offer to send it again from the phone (Remote Control always saves a file), or
+  to attach it later from the desktop (`record attach`, below). Write the transaction without the
+  attachment if the owner wants.
+- **Never read session transcripts** (`.jsonl`) or search the disk for an image. Use only a path
+  Claude Code reported in this session.
+- The photo is only attached; do not record its line items.
+
+### Foreign currency
+
+Spendee always gets the amount in the **wallet currency** (CZK), converted by the owner. When the
+owner paid in another currency ("45 eur", a receipt in EUR, a source with `currency` EUR):
+
+- `amount` is the CZK amount. `record` gets `originalCurrency` (ISO code, for example `EUR`),
+  `originalAmount` (positive, in that currency) and `exchangeRate` (CZK per unit, as text).
+- The owner gives two of the three numbers (original amount, rate, CZK amount, for example from
+  the bank statement); compute the third and show all three in the preview. CZK = original ×
+  rate, rounded to the haléř; rate = CZK ÷ original, rounded to 4 decimals. If the owner gives
+  only the original amount, **ask** for the CZK amount or the rate; never look up or guess a
+  rate.
+- Not for transfers. A transfer between wallets of different currencies stays unsupported.
+
+### Shared-expense apps (Settle Up, Checkbook, ...)
+
+The app is a payment source of kind `other`. The Spendee amount is always **the owner's share**.
+
+- **Case A, someone else paid for the owner** ("Petr zaplatil večeři, můj díl 400, je to v
+  Settle Upu"): `amount` = the share, `paymentSource` = the app. Nothing else.
+- **Case B, the owner paid for others** ("zaplatil jsem večeři 1 200 kartou, můj díl 400, zbytek
+  v Settle Upu"): `amount` = the share, `paymentSource` = the card or account that paid,
+  `paidAmount` = the whole payment, `settlementSource` = the app.
+- The share must be clear: an explicit amount, or an explicit rule ("napůl", "třetina"); then
+  compute it to the haléř and show it. Otherwise ask.
+- With a foreign currency, `originalAmount` describes the share and `paidAmount` is the whole
+  payment in CZK at the same rate.
+- Repayments (a friend sends money back, the owner settles a debt) are not expenses and are not
+  recorded yet: say so and write nothing for them.
+
+### Later changes to a record
+
+Local only (no Spendee call), so no account check; still a dry run, a preview and an explicit yes.
+
+- **Attach a photo later** ("přidej účtenku k včerejšímu Albertu"): find the transaction with
+  `record list --from D --to D` (or `list`), then
+  `record attach --transaction T --file "<reported path>" --dry-run`, show the record and the
+  file, wait for a yes, run it without `--dry-run`.
+- **Change the source, joint or payee** ("to bylo z jiné karty"):
+  `record update --transaction T --source S | --no-source | --joint yes|no|auto | --payee P
+  --dry-run`, show `before` and `record`, yes, run. Amount, date, category, the currency fields
+  and the shared-expense fields cannot be changed this way; offer delete plus a new entry.
+- **Payment source registry**: only when the owner asks ("přidej zdroj", "zruš kartu X"):
+  `source add|update|retire ... --dry-run`, show the result, yes, run. Nicknames only, never
+  account or card numbers. Then run `source list` again.
+
 ## Preferences (ADR-0015)
 
 `preferences.md` in this folder (gitignored) holds the owner's preferences for this account:
 default and cash wallets, card wallets, words, shops and receipt items to categories, default
-labels, payment sources and the joint account, other defaults. Template: `preferences.example.md`.
+labels, words and shops to payment sources, other defaults. Template: `preferences.example.md`.
+The payment sources themselves, the joint flag and the default source per wallet live in the
+registry (`source list`), not in this file (ADR-0018).
 
 - Read it from disk at the start of the session. It holds **hints only**: the live `wallets`
   and `categories` output wins. A hint that names a wallet or category that does not exist (or
@@ -127,7 +244,8 @@ labels, payment sources and the joint account, other defaults. Template: `prefer
 
 Run it when the owner asks ("nastav preference", "projdeme nastavení") or accepts the offer.
 
-1. **Read the account, read-only only**: `whoami`, `wallets`, `categories`. No dry run, no
+1. **Read the account, read-only only**: `whoami`, `wallets`, `categories`, `labels`,
+   `source list`. No dry run, no
    `create`, `delete` or `undo-batch`, no `login` or `logout`. Start the first message with the
    account line (`Účet: <label> – <email>`; use `?` as the label if the account check fails) so
    the owner knows which account the preferences describe.
@@ -135,7 +253,11 @@ Run it when the owner asks ("nastav preference", "projdeme nastavení") or accep
    - the default wallet (when nothing is said about the payment), listing the writable wallets;
    - the cash wallet;
    - cards: which card goes to which wallet (nicknames only, never card numbers);
-   - payment sources and a joint account, if any (nicknames, who shares it, which wallet);
+   - payment sources: show the registry briefly (nicknames, wallet, joint, which is the
+     wallet default) and name the writable wallets without a default (their entries will
+     always ask for the source). Ask for words and shops that point to a source ("Rohlík vždy
+     kartou X"). Changes to the registry itself go through `source add|update` with a dry run
+     and a yes (see Entry records), not into `preferences.md`;
    - words and shops: propose a mapping of the template's word groups to this account's expense
      and income categories by meaning, as a short list; groups without a fitting category are
      left out. Ask the owner to correct it and to add their own shops and receipt items;
@@ -151,22 +273,28 @@ For every transaction collect:
 
 | Field | Source | Rule |
 |---|---|---|
-| amount | dictation / receipt total | Positive number, at most 2 decimals, in the wallet currency (CZK). |
+| amount | dictation / receipt total | Positive number, at most 2 decimals, in the wallet currency (CZK). Paid in another currency or shared with others: see Foreign currency and Shared-expense apps. |
 | type | wording, category | Expense unless clearly income ("dostal jsem", "výplata", "vrátili mi"). |
 | date | "dnes", "včera", "v pondělí", receipt date | Resolve to a concrete `YYYY-MM-DD` using today's date in Europe/Prague. |
 | time | receipt, dictation | Optional; leave it out if not known (the CLI uses 12:00). |
-| payee | shop or person | Goes at the start of `note`. Spendee has no payee field. |
-| note | rest of the dictation | `Payee – detail` in the owner's language, for example `Albert – nákup`. |
-| wallet | dictation, payment method, `preferences.md` | Cash payment means the cash wallet. |
+| payee | shop or person | Goes at the start of `note` (Spendee has no payee field) **and** to `record.payee`. |
+| note | rest of the dictation | `Payee – detail` in the owner's language, for example `Albert – nákup`. Short; not the dictation text. |
+| wallet | dictation, payment method, payment source, `preferences.md` | Cash payment means the cash wallet. |
 | category | meaning of the purchase, `preferences.md` | Must exist in the live list with the right type. |
 | labels | dictation ("tag ...", "štítek ..."), `preferences.md` | Optional. Existing labels by id; a new label only after a yes (see Labels). |
+| payment source | dictation, receipt, `preferences.md`, wallet default | `record.paymentSource` (nickname). Ask when there is no default and no hint (see Payment source). |
+| joint | dictation only | `record.jointOverride` only when the owner says the joint flag differs from the source. |
+| receipt | photo path Claude Code reported | `record.attachments` (see Receipt photos). |
 
 For a **transfer** (see Transfers) collect instead: amount, date, optional time, the `from`
-and `to` wallets, and an optional note (for example `Bankomat`).
+and `to` wallets, an optional note (for example `Bankomat`), and, only when named, the payment
+source and a receipt.
 
 **Ask, never guess**, when any of these is unclear: the amount (also a misread digit on a
 photo), the date, the wallet (more than one writable wallet and no hint), the category (more
-than one plausible), income vs expense. Ask all open questions for a batch in one message.
+than one plausible), income vs expense, the payment source (no default and no hint), the share
+of a shared expense, the CZK amount or rate of a foreign payment. Ask all open questions for a
+batch in one message.
 Fields you inferred with confidence are shown in the preview, so the owner can correct them.
 
 ### Receipt photos
@@ -178,14 +306,17 @@ Fields you inferred with confidence are shown in the preview, so the owner can c
   each discount to its own item, and sum per group. The group sums must add up exactly to the
   total; if rounding leaves a difference, add it to the largest group and say so in the
   preview. Each part gets the same date, time and payee, and a note like
-  `Albert – drogerie (část účtenky)`.
+  `Albert – drogerie (část účtenky)`, the same payment source, and the same photo in
+  `record.attachments`.
+- The payment method on the receipt ("karta", "hotově", the last card digits) is a hint for
+  the payment source; never copy card digits anywhere.
 - If the photo is unreadable or cut off where it matters, ask for a better photo or the value.
 
 ### Not supported (tell the owner, do not work around it)
 
-Foreign-currency amounts (ask for the CZK amount instead), transfers between wallets with
-different currencies, recurring transactions, changing an existing transaction or its labels
-(offer delete plus a new one).
+Transfers between wallets with different currencies, recurring transactions, changing an
+existing transaction or its labels (offer delete plus a new one), repayments in a shared-expense
+app, receipt line items.
 
 ## 2. Duplicate check (before every create)
 
@@ -220,32 +351,68 @@ the missing ones.
 
    ```json
    {"wallet": "<wallet id>", "transactions": [
-     {"category": "<category id>", "amount": "189.90", "date": "2026-11-30", "time": "18:30", "note": "Albert – nákup", "labels": ["<label id>"]}
+     {"category": "<category id>", "amount": "189.90", "date": "2026-11-30", "time": "18:30", "note": "Albert – nákup", "labels": ["<label id>"],
+      "record": {"paymentSource": "<source nickname>", "payee": "Albert", "attachments": ["<reported image path>"]}}
    ]}
    ```
 
    Allowed fields per transaction: `category`, `amount`, `date`, `time`, `note`, `wallet`,
-   `labels` (label ids; the name only for a new label the owner said yes to).
+   `labels` (label ids; the name only for a new label the owner said yes to), `record`.
    A transfer is an item of the same list with `type`, `from`, `to` (wallet ids), `amount`,
-   `date`, optional `time` and `note`; the top-level `wallet` does not apply to it:
+   `date`, optional `time`, `note` and `record`; the top-level `wallet` does not apply to it:
 
    ```json
    {"type": "transfer", "from": "<wallet id>", "to": "<cash wallet id>", "amount": "2000", "date": "2026-12-04", "note": "Bankomat"}
    ```
 
+   Fields of `record` (all optional; leave out what you do not know):
+
+   | Field | Value |
+   |---|---|
+   | `paymentSource` | Source nickname (or id) from `source list`, active. |
+   | `jointOverride` | `true` or `false`, only when the owner said so. Not for transfers. |
+   | `payee` | Shop or person. Not for transfers. |
+   | `attachments` | Reported file paths of the receipt photos or PDFs. |
+   | `originalCurrency`, `originalAmount`, `exchangeRate` | All three or none: `"EUR"`, positive `"45.00"`, `"25.12"`. Not for transfers. |
+   | `paidAmount`, `settlementSource` | Both or none, expenses only (case B): the whole payment in CZK, positive and larger than `amount`; the app's nickname. |
+
+   ```json
+   {"category": "<category id>", "amount": "400", "date": "2026-12-05", "note": "Lokál – večeře",
+    "record": {"paymentSource": "<card or account>", "payee": "Lokál", "paidAmount": "1200", "settlementSource": "<app>"}}
+   ```
+
    Anything else is an `unknown_field` error. Always use a file, never stdin (Windows consoles
    mangle non-ASCII text on stdin).
-2. Run the account check, then `create --file .tmp\entry-....json --dry-run`. It validates everything and writes
-   nothing. On an error, fix the file (or ask the owner) and run the dry run again.
+2. Run the account check, then `create --file .tmp\entry-....json --dry-run`. It validates
+   everything, the record data too (sources, files), and writes nothing (it copies no file). On
+   an error, fix the file (or ask the owner) and run the dry run again.
 3. Show the preview built from the **dry-run output** (not from your own notes), one line per
    transaction: date (and time), signed amount with currency, category, wallet, note, and the
-   labels as `#label` (a new one as `#label (nový)`, from the output's `newLabels`). Start
-   with the account line, end with the total and the count. Example:
+   labels as `#label` (a new one as `#label (nový)`, from the output's `newLabels`). Under each
+   line, indented, the **record line** from the output's `record` (leave out empty parts; write
+   `zdroj: –` when an expense or income has no source, so the owner sees it):
+   - `zdroj: <paymentSource.nickname>`;
+   - `společný: ano` or `ne` from `joint`, with `(ručně)` when `jointOverride` is set;
+   - `příjemce: <payee>`;
+   - `účtenka: <n> soubor(y)` with the `originalName`s from `attachments`;
+   - `původně: <original.amount> <original.currency> × <original.exchangeRate>`;
+   - `zaplaceno: <paidAmount> Kč, rozdíl <paidAmount − amount> Kč v <settlementSource.nickname>`.
+
+   The output's `paidAmount` and `original.amount` are signed like `amount` (negative for an
+   expense); show them unsigned in the record line, and the difference as a positive number.
+
+   Start with the account line, end with the total (of the Spendee amounts) and the count.
+   Example:
 
    ```
    Účet: TEST – test@example.com
    1. 30. 11. 18:30   −189,90 Kč   <category>   <wallet>   Albert – nákup   #<label>
-   Celkem: −189,90 Kč, 1 transakce. Zapsat? (ano/ne)
+      zdroj: <source> · společný: ne · příjemce: Albert · účtenka: 1 soubor (1a2b-image.jpg)
+   2. 5. 12.   −400,00 Kč   <category>   <wallet>   Lokál – večeře
+      zdroj: <card> · společný: ne · příjemce: Lokál · zaplaceno: 1 200,00 Kč, rozdíl 800,00 Kč v <app>
+   3. 6. 12.   −1 130,40 Kč   <category>   <wallet>   Hotel – ubytování
+      zdroj: – · společný: ano (ručně) · příjemce: Hotel · původně: 45,00 EUR × 25,12
+   Celkem: −1 720,30 Kč, 3 transakce. Zapsat? (ano/ne)
    ```
 
    A transfer (one entry with `type: transfer` in the output) is one line with the amount
@@ -256,9 +423,11 @@ the missing ones.
    2. 4. 12. 12:00   2 000,00 Kč   převod   <from wallet> → <to wallet>   Bankomat
    Celkem: −189,90 Kč, 1 transakce a 1 převod. Zapsat? (ano/ne)
    ```
-4. Wait for an explicit yes ("ano", "jo, zapiš", "yes") to **this** preview. Anything else,
-   including silence, a question or a correction, is not a yes. After a correction, update the
-   file, dry-run again and show a new preview.
+   A transfer with a source or a receipt gets a record line too (`zdroj`, `účtenka` only).
+4. Wait for an explicit yes ("ano", "jo, zapiš", "yes") to **this** preview, record lines
+   included. Anything else, including silence, a question or a correction, is not a yes. After a
+   correction (also of the source, joint flag or receipt), update the file, dry-run again and
+   show a new preview.
 
 ## 4. Write and report
 
@@ -268,7 +437,10 @@ the missing ones.
    file between the yes and this call. Let the CLI generate the batch id. The tool-permission
    prompt for `create` is expected (a second safeguard); it is not a reason to skip anything.
 2. On success, report the account line, number of transactions written, the **batch id** from the output, and
-   that the batch can be undone ("vrať to" / undo).
+   that the batch can be undone ("vrať to" / undo). The records are saved with them. If the
+   output has `warnings` with `record_update_failed`, say that Spendee has the transactions but
+   the local record is behind, and offer `record repair --batch B` (dry run, show the actions,
+   yes, run).
 3. On failure, act by error code. **Never run `create` again for the same transactions unless
    the code below says nothing was written.**
    - **`write_unknown`**: the outcome is unknown; the transactions may or may not exist. Tell
@@ -287,12 +459,20 @@ the missing ones.
      offer to run the same `create` again (the yes still covers the unchanged file).
    - **`journal_write_failed`**: the local journal could not be written; nothing was written to
      Spendee. Report it and stop; the owner has to fix the disk or folder problem.
+   - **`record_write_failed`**: the local record (or a receipt copy) could not be saved before
+     the Spendee write; nothing was written to Spendee and the batch is `failed`. Report
+     `error.details.code`. For `store_busy` the same `create` may run again after a moment
+     (the yes still covers the unchanged file); otherwise stop and report.
    - **Input validation codes** (`usage`, `file_not_found`, `file_read_failed`,
      `invalid_json`, `invalid_input`, `unknown_field`, `missing_field`, `invalid_amount`,
      `invalid_decimal`, `invalid_date`, `invalid_time`, `invalid_batch`, `batch_exists`,
      `batch_too_large`, `unknown_wallet`, `ambiguous_wallet`, `unknown_category`,
      `ambiguous_category`, `unknown_label`, `ambiguous_label`, `invalid_label`,
-     `invalid_transfer`, `currency_mismatch`, `unknown_currency`, `wallet_read_only`):
+     `invalid_transfer`, `currency_mismatch`, `unknown_currency`, `wallet_read_only`,
+     `invalid_record`, `invalid_settlement_source`, `unknown_payment_source`,
+     `ambiguous_payment_source`, `payment_source_inactive`, and the attachment codes
+     `attachment_not_found`, `attachment_too_large`, `attachment_type_unsupported`,
+     `attachment_read_failed`):
      validation happens before
      the write, so nothing was written. Report the code and message.
    - **Any other code** (including `internal`, `unexpected_response`, `build_failed`, login and
@@ -328,6 +508,10 @@ the missing ones.
   (dry run, yes, run); repeating is safe.
 - Undo works only for batches in the local journal on this PC (ADR-0009). Transactions
   entered elsewhere are deleted one by one.
+- Undo and delete also mark the records as undone (`recordsUndone`); stored receipt photos stay.
+  A `record_update_failed` warning after an undo: offer `record repair --batch B`; after a
+  delete: offer `record delete --transaction T` for each id the warning lists (dry run, yes,
+  run). `record delete` alone never touches Spendee.
 
 ## Errors
 
@@ -346,6 +530,10 @@ the missing ones.
 | `unsafe_delete` | The transaction has an unknown shape or is a transfer to or from outside Spendee; nothing was deleted. Tell the owner to delete it in the Spendee app. |
 | `unpaired_transfer` | A transfer leg whose other leg is missing or does not link back; nothing was deleted. Tell the owner to delete it in the Spendee app. |
 | `invalid_transfer`, `currency_mismatch` | Fix the transfer (two different wallets); a transfer between currencies is not supported: tell the owner to enter it in the Spendee app. |
+| `unknown_payment_source`, `ambiguous_payment_source`, `payment_source_inactive`, `invalid_settlement_source` | Use a nickname from the current `source list` (a settlement source must be of kind `other`); ask if unclear. |
+| `invalid_record` | Fix the `record` object (for example both or none of `paidAmount` and `settlementSource`, payee or joint on a transfer); `error.details` lists the items. |
+| `attachment_not_found`, `attachment_too_large`, `attachment_type_unsupported`, `attachment_read_failed` | The reported photo cannot be used. Tell the owner; offer to send it again or to write without it. |
+| `record_write_failed`, `store_busy`, `attachment_write_failed`, `store_open_failed`, `schema_too_new` | Local record store problem; nothing was written to Spendee by `create`. `store_busy` may be retried after a moment; otherwise report and stop. |
 | `batch_too_large` | Split into smaller batches (at most 400 transactions, 500 writes with labels). |
 | `invalid_batch`, `batch_exists` | Let the CLI generate the batch id (leave out `--batch`). |
 | `wrong_account`, `unknown_batch`, `not_found` | Report; do not try other ways. |
