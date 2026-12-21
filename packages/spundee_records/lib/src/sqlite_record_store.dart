@@ -429,16 +429,26 @@ class SqliteRecordStore implements RecordStore {
         walletName: () => entry.walletName,
         paymentSourceId: () => entry.paymentSourceId,
         jointOverride: () => entry.jointOverride,
+        originalCurrency: () => entry.originalCurrency,
+        originalAmount: () => entry.originalAmount,
+        exchangeRate: () => entry.exchangeRate,
+        paidAmount: () => entry.paidAmount,
+        settlementSourceId: () => entry.settlementSourceId,
       );
       validateEntry(merged);
       if (merged.paymentSourceId != stored.paymentSourceId) {
         _checkSourceRef(merged.paymentSourceId, 'Payment source');
       }
+      if (merged.settlementSourceId != stored.settlementSourceId) {
+        _checkSourceRef(merged.settlementSourceId, 'Settlement source');
+      }
       _checkTransaction(merged);
       _db.execute(
         'UPDATE entries SET updatedAt = ?, deletedAt = ?, status = ?, '
         'time = ?, payee = ?, note = ?, categoryName = ?, walletName = ?, '
-        'paymentSourceId = ?, jointOverride = ? WHERE id = ?',
+        'paymentSourceId = ?, jointOverride = ?, originalCurrency = ?, '
+        'originalAmount = ?, exchangeRate = ?, paidAmount = ?, '
+        'settlementSourceId = ? WHERE id = ?',
         [
           _ts(merged.updatedAt),
           _tsOrNull(merged.deletedAt),
@@ -450,6 +460,11 @@ class SqliteRecordStore implements RecordStore {
           merged.walletName,
           merged.paymentSourceId,
           _boolOrNull(merged.jointOverride),
+          merged.originalCurrency,
+          merged.originalAmount,
+          merged.exchangeRate,
+          merged.paidAmount,
+          merged.settlementSourceId,
           merged.id,
         ],
       );
