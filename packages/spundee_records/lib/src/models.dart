@@ -198,6 +198,11 @@ class EntryRecord {
     String? Function()? walletName,
     String? Function()? paymentSourceId,
     bool? Function()? jointOverride,
+    String? Function()? originalCurrency,
+    int? Function()? originalAmount,
+    String? Function()? exchangeRate,
+    int? Function()? paidAmount,
+    String? Function()? settlementSourceId,
   }) => EntryRecord(
     id: id,
     createdAt: createdAt,
@@ -225,11 +230,17 @@ class EntryRecord {
     transferWalletId: transferWalletId,
     transferTransactionId: transferTransactionId,
     transferWalletName: transferWalletName,
-    originalCurrency: originalCurrency,
-    originalAmount: originalAmount,
-    exchangeRate: exchangeRate,
-    paidAmount: paidAmount,
-    settlementSourceId: settlementSourceId,
+    originalCurrency: originalCurrency != null
+        ? originalCurrency()
+        : this.originalCurrency,
+    originalAmount: originalAmount != null
+        ? originalAmount()
+        : this.originalAmount,
+    exchangeRate: exchangeRate != null ? exchangeRate() : this.exchangeRate,
+    paidAmount: paidAmount != null ? paidAmount() : this.paidAmount,
+    settlementSourceId: settlementSourceId != null
+        ? settlementSourceId()
+        : this.settlementSourceId,
   );
 
   @override
