@@ -13,6 +13,12 @@
     - Sets a least-privilege ACL on the data folder (%PROGRAMDATA%\spundee\server), see
       set-data-acl.ps1: no inherited entries; SYSTEM and Administrators full control, the
       service account Modify. Owner: Administrators.
+    - Records the Windows user running this script as the owner who may set secrets
+      (service setting Spundee__Secrets__OwnerSid, see set-service-setting.ps1).
+    - On the first install, creates the Data Protection certificate with
+      new-dataprotection-certificate.ps1: it asks for a PFX export password and writes the
+      export to -PfxPath (asked when not given). Keep that file and its password outside the
+      backup folder. Restore on another machine: -ImportPfxPath imports an earlier export instead.
     - Registers the "SpundeeServer" event log source, starts the service and checks
       http://localhost:5080/health.
 
@@ -27,7 +33,13 @@
 param(
     [string]$InstallDir = (Join-Path $env:ProgramFiles 'Spundee\Server'),
     [string]$DataDir = (Join-Path $env:ProgramData 'spundee\server'),
-    [string]$HealthUrl = 'http://localhost:5080/health'
+    [string]$HealthUrl = 'http://localhost:5080/health',
+    # Where the first install writes the certificate's PFX export (asked when needed and not given).
+    [string]$PfxPath,
+    # Restore: install the certificate from this earlier PFX export instead of creating one.
+    [string]$ImportPfxPath,
+    # The Windows user allowed to run "Spundee.Server.exe secrets set"; default: whoever runs this.
+    [string]$OwnerSid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 )
 
 $ErrorActionPreference = 'Stop'
@@ -62,6 +74,25 @@ if (-not $existing) {
 # Restart after a crash: after 1 minute, three times; the failure count resets after a day.
 & sc.exe failure $serviceName reset= 86400 actions= restart/60000/restart/60000/restart/60000 | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "sc.exe failure failed with exit code $LASTEXITCODE." }
+
+# The owner who may set secrets over the local pipe.
+& (Join-Path $PSScriptRoot 'set-service-setting.ps1') -Name 'Spundee__Secrets__OwnerSid' -Value $OwnerSid -ServiceName $serviceName
+
+# The Data Protection certificate, once (renewal: new-dataprotection-certificate.ps1 -Renew).
+$serviceKey = "HKLM:\SYSTEM\CurrentControlSet\Services\$serviceName"
+$environment = @((Get-ItemProperty -Path $serviceKey -Name Environment -ErrorAction SilentlyContinue).Environment)
+if (-not ($environment | Where-Object { $_ -like 'Spundee__DataProtection__CertificateThumbprint=*' })) {
+    if ($ImportPfxPath) {
+        Write-Host 'No Data Protection certificate yet: importing it from the PFX export.'
+        & (Join-Path $PSScriptRoot 'import-dataprotection-certificate.ps1') -PfxPath $ImportPfxPath -Account $account -ServiceName $serviceName
+    } else {
+        Write-Host 'No Data Protection certificate yet: creating it and its PFX export.'
+        if (-not $PfxPath) {
+            $PfxPath = Read-Host -Prompt 'Path for the PFX export (for example on a USB stick; NOT in the backup folder)'
+        }
+        & (Join-Path $PSScriptRoot 'new-dataprotection-certificate.ps1') -PfxPath $PfxPath -Account $account -ServiceName $serviceName
+    }
+}
 
 if (-not [System.Diagnostics.EventLog]::SourceExists($serviceName)) {
     New-EventLog -LogName Application -Source $serviceName

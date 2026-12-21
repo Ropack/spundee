@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Spundee.Server.Secrets;
 
 namespace Spundee.Server.Data;
 
@@ -8,6 +9,21 @@ namespace Spundee.Server.Data;
 /// </summary>
 public sealed class SpundeeDbContext(DbContextOptions<SpundeeDbContext> options) : DbContext(options)
 {
+    /// <summary>Encrypted secrets (see <see cref="ISecretStore"/>).</summary>
+    public DbSet<StoredSecret> Secrets => Set<StoredSecret>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<StoredSecret>(secret =>
+        {
+            secret.ToTable("secrets");
+            secret.HasKey(s => s.Name);
+            secret.Property(s => s.Name).HasColumnName("name").HasMaxLength(SecretRules.MaxNameLength);
+            secret.Property(s => s.ProtectedValue).HasColumnName("protected_value");
+            secret.Property(s => s.UpdatedAtUtc).HasColumnName("updated_at_utc");
+        });
+    }
+
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder) =>
         ApplyConventions(configurationBuilder);
 
