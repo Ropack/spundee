@@ -7,13 +7,18 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import 'cnb_rates.dart';
 import 'credentials.dart';
 import 'csv_import.dart';
+import 'decimal.dart';
 import 'errors.dart';
+import 'gains.dart';
+import 'gains_report.dart';
 import 'importer.dart';
 import 'invest_store.dart';
 import 'models.dart';
 import 't212_client.dart';
+import 'tax_calendar.dart';
 
 const investUsage = '''
 invest key set            Owner only, in a terminal: asks for the Trading 212 API key and secret without showing them, stores them with Windows DPAPI.
@@ -25,6 +30,12 @@ invest import-csv <file> [--dry-run]
                           Imports an activity statement CSV; rows already stored from the API are matched, not added.
 invest list trades|dividends|transactions [--year YYYY] [--isin ISIN] [--side BUY|SELL] [--type TYPE] [--limit N]
 invest status             Counts per kind, source and type; last sync; API field names (no values).
+invest gains --year YYYY [--include-fx-fee] [--us-lag N] [--uk-lag N] [--eu-lag N] [--borderline-days N]
+                          Realised gains of the tax year's sales (FIFO, ČNB daily and uniform rates); writes the report
+                          as text, CSV and JSON outside the repository and prints only counts and file paths. Not tax advice.
+invest positions-check [--details]
+                          Compares the open lots after matching with the current Trading 212 positions per ISIN
+                          (needs the key's portfolio scope); prints only counts. --details writes the differences to a file.
 Add --pretty for indented JSON.''';
 
 /// Terminal and file access, injectable for tests.
@@ -48,7 +59,11 @@ class InvestCli {
     required this.io,
     required this.out,
     this.buildClient,
-  });
+    this.rateLoader,
+    this.reportsDirectory,
+    this.writeFile,
+    DateTime Function()? clock,
+  }) : clock = clock ?? DateTime.now;
 
   final CredentialStore credentials;
 
@@ -61,6 +76,20 @@ class InvestCli {
 
   /// Builds the API client; tests pass one with a fake clock and sleep.
   final T212Client Function(http.Client, T212Credentials)? buildClient;
+
+  /// Loads ČNB rates (gains report); `null` uses api.cnb.cz without a
+  /// cache.
+  final CnbRateLoader Function()? rateLoader;
+
+  /// Where `gains` and `positions-check --details` write their files
+  /// (outside the repository).
+  final String? reportsDirectory;
+
+  /// Writes a report file; `null` writes nothing (the paths are still
+  /// reported).
+  final void Function(String path, String content)? writeFile;
+
+  final DateTime Function() clock;
 
   bool _pretty = false;
 
@@ -79,6 +108,8 @@ class InvestCli {
         'import-csv' => _importCsv(args),
         'list' => _list(args),
         'status' => _status(args),
+        'gains' => _gains(args),
+        'positions-check' => _positionsCheck(args),
         _ => throw _UsageError('Unknown command "$command".'),
       };
       _emit({'ok': true, ...result});
@@ -139,7 +170,7 @@ class InvestCli {
   Future<Map<String, Object?>> _keySet() async {
     const intro =
         'Trading 212 API key (input hidden; create it in the Trading 212 app '
-        'with the history scopes only): ';
+        'with the history scopes and portfolio, no trading scopes): ';
     final key = io.promptSecret(intro);
     if (key == null) {
       throw InvestException(
@@ -170,6 +201,13 @@ class InvestCli {
         if (e.code == 'unauthorized') rethrow;
         scopes[endpoint.scope] = e.code;
       }
+    }
+    try {
+      await client.positions();
+      scopes[positionsScope] = 'ok';
+    } on InvestException catch (e) {
+      if (e.code == 'unauthorized') rethrow;
+      scopes[positionsScope] = e.code;
     }
     return {'scopes': scopes, 'requests': client.stats.toJson()};
   }
@@ -261,6 +299,154 @@ class InvestCli {
   Future<Map<String, Object?>> _status(List<String> args) async {
     if (args.isNotEmpty) throw _UsageError('Unexpected "${args.first}".');
     return {'keyStored': await credentials.exists(), ...openStore().status()};
+  }
+
+  // ---- gains ----
+
+  List<Fill> _fills(InvestStore store) => [
+    for (final row in store.list(HistoryKind.trade)) Fill.fromRow(row),
+  ];
+
+  /// Matches the fills up to 31 December of [year]: later fills cannot change
+  /// that year's results, and their exchange rates may not be published yet.
+  Future<(LotMatching, CnbRates)> _match(
+    InvestStore store,
+    GainsSettings settings,
+    int year,
+  ) async {
+    final fills = [
+      for (final f in _fills(store))
+        if (f.tradeDay.year <= year) f,
+    ];
+    final years = <int>{
+      for (final f in fills) ...[f.tradeDay.year, f.tradeDay.year - 1],
+      year,
+    };
+    final loader =
+        rateLoader?.call() ??
+        CnbRateLoader(httpClient: httpClient, directory: null, clock: clock);
+    final rates = await loader.load(years);
+    return (matchLots(fills, rates, settings: settings), rates);
+  }
+
+  Future<Map<String, Object?>> _gains(List<String> args) async {
+    final includeFx = args.remove('--include-fx-fee');
+    final options = _options(args, {
+      '--year',
+      '--us-lag',
+      '--uk-lag',
+      '--eu-lag',
+      '--borderline-days',
+    });
+    int? integer(String name, int min, int max) {
+      final v = options[name];
+      if (v == null) return null;
+      final n = int.tryParse(v);
+      if (n == null || n < min || n > max) {
+        throw _UsageError('$name must be a number from $min to $max.');
+      }
+      return n;
+    }
+
+    final year = integer('--year', 2000, 2100);
+    if (year == null) throw _UsageError('Use `gains --year YYYY`.');
+    const defaults = SettlementLags();
+    final settings = GainsSettings(
+      includeFxFee: includeFx,
+      lags: SettlementLags(
+        us: integer('--us-lag', 0, 10) ?? defaults.us,
+        uk: integer('--uk-lag', 0, 10) ?? defaults.uk,
+        eu: integer('--eu-lag', 0, 10) ?? defaults.eu,
+      ),
+      borderlineDays: integer('--borderline-days', 0, 30) ?? 3,
+    );
+    final (matching, rates) = await _match(openStore(), settings, year);
+    final report = GainsReport(
+      year: year,
+      matching: matching,
+      rates: rates,
+      settings: settings,
+      generatedAt: clock(),
+    );
+    final base = 'gains-$year${includeFx ? '-fxfee' : ''}';
+    final files = {
+      'text': _report('$base.txt', report.toText()),
+      'csv': _report('$base.csv', report.toCsv()),
+      'json': _report('$base.json', report.toJsonText()),
+    };
+    // Counts and paths only: amounts, ISINs and trades stay in the files.
+    return {
+      'year': year,
+      'disclaimer': gainsDisclaimer,
+      'counts': report.counts,
+      'warnings': report.warnings,
+      'files': files,
+    };
+  }
+
+  Future<Map<String, Object?>> _positionsCheck(List<String> args) async {
+    final details = args.remove('--details');
+    if (args.isNotEmpty) throw _UsageError('Unexpected "${args.first}".');
+    final client = await _client();
+    final positions = <String, Dec>{};
+    for (final p in await client.positions()) {
+      final instrument = p['instrument'];
+      final isin = instrument is Map ? instrument['isin'] : null;
+      final quantity = p['quantity'];
+      if (isin is! String || quantity is! num) {
+        throw InvestException(
+          'unexpected_response',
+          'A Trading 212 position has no instrument.isin or quantity.',
+        );
+      }
+      positions[isin] = (positions[isin] ?? Dec.zero) + Dec.from(quantity);
+    }
+    // Quantities only: no exchange rate is needed.
+    final open = matchQuantities(_fills(openStore())).openQuantities;
+    final isins = {...positions.keys, ...open.keys};
+    var match = 0;
+    var nearMatch = 0;
+    var mismatch = 0;
+    var onlyLots = 0;
+    var onlyPositions = 0;
+    final tolerance = Dec.parse('0.000001');
+    final lines = <String>['isin,openLots,position,difference'];
+    for (final isin in isins.toList()..sort()) {
+      final a = open[isin];
+      final b = positions[isin];
+      if (a == null) {
+        onlyPositions++;
+      } else if (b == null) {
+        onlyLots++;
+      } else if (a == b) {
+        match++;
+        continue;
+      } else if ((a - b).abs() <= tolerance) {
+        nearMatch++;
+      } else {
+        mismatch++;
+      }
+      final diff = (a ?? Dec.zero) - (b ?? Dec.zero);
+      lines.add('$isin,${a ?? ''},${b ?? ''},$diff');
+    }
+    return {
+      'isins': isins.length,
+      'match': match,
+      'nearMatch': nearMatch,
+      'mismatch': mismatch,
+      'onlyInOpenLots': onlyLots,
+      'onlyInPositions': onlyPositions,
+      'requests': client.stats.toJson(),
+      if (details)
+        'detailsFile': _report('positions-check.csv', '${lines.join('\n')}\n'),
+    };
+  }
+
+  String _report(String name, String content) {
+    final dir = reportsDirectory ?? '.';
+    final path = '$dir${dir.contains('\\') ? '\\' : '/'}$name';
+    writeFile?.call(path, content);
+    return path;
   }
 
   static Map<String, String> _options(List<String> args, Set<String> known) {

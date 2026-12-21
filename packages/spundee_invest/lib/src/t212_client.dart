@@ -1,6 +1,8 @@
 /// Read-only client for the Trading 212 Public API v0 (ADR-0020).
 ///
-/// It has GET requests to the history endpoints only. There is deliberately
+/// It has GET requests to the history endpoints and, for the gains
+/// report's position check (TREK-104, ADR-0022), to the open positions
+/// endpoint only. There is deliberately
 /// no code for orders, exports or any other write: the client cannot place,
 /// change or cancel anything, whatever scopes the key has.
 library;
@@ -29,6 +31,10 @@ enum HistoryEndpoint {
   final String path;
   final String scope;
 }
+
+/// The open positions endpoint (read-only) and the scope it needs.
+const positionsPath = '/api/v0/equity/positions';
+const positionsScope = 'portfolio';
 
 /// One page of a history endpoint.
 class HistoryPage {
@@ -112,6 +118,29 @@ class T212Client {
   /// Reads only the first item of [endpoint], to check the key and scope.
   Future<void> probe(HistoryEndpoint endpoint) async {
     await _getPage(_resolve(endpoint, '${endpoint.path}?limit=1'));
+  }
+
+  /// Reads the current open positions (a plain JSON array of position
+  /// objects with `instrument.isin` and `quantity`).
+  Future<List<Map<String, Object?>>> positions() async {
+    final uri = _base.replace(path: positionsPath);
+    final response = await _get(uri);
+    final Object? body;
+    try {
+      body = jsonDecode(utf8.decode(response.bodyBytes));
+    } on FormatException {
+      throw InvestException(
+        'unexpected_response',
+        'Trading 212 returned something that is not JSON for $positionsPath.',
+      );
+    }
+    if (body is! List || body.any((p) => p is! Map)) {
+      throw InvestException(
+        'unexpected_response',
+        'Trading 212 returned no list of positions for $positionsPath.',
+      );
+    }
+    return [for (final p in body) (p as Map).cast<String, Object?>()];
   }
 
   /// Resolves a page path against the base URL. Only a relative path on the
@@ -204,7 +233,7 @@ class T212Client {
         throw InvestException(
           'scope_missing',
           'The API key may not read ${uri.path} (403: ${_shortBody(response)}). '
-              'The owner creates a key with the history scopes.',
+              'The owner creates a key with the needed scope.',
         );
       }
       final retryable = status == 429 || status == 408 || status >= 500;

@@ -58,6 +58,12 @@ class InvestLocation {
   String get databasePath => '$directory${_sep}trading212.db';
 
   String get credentialsPath => '$directory${_sep}trading212-key.dpapi';
+
+  /// Cache of the ČNB daily rates (gains report, ADR-0022).
+  String get cnbRatesDirectory => '$directory${_sep}cnb';
+
+  /// Gains reports and position check details (ADR-0022).
+  String get reportsDirectory => '$directory${_sep}reports';
 }
 
 class InvestStore {
