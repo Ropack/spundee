@@ -27,7 +27,11 @@ before implementation, and each confirmed decision gets a decision record in
 | Local DB | drift (SQLite; web via WASM, Windows/Android native) *(proposed)* |
 | Immutable models | freezed + json_serializable *(proposed)* |
 | Charts | fl_chart *(proposed)* |
-| Sync backend | **Undecided** — Supabase vs PocketBase vs custom; separate decision task |
+| Backend server | ASP.NET Core (C#, .NET 10 LTS) on the owner's Windows PC as a Windows service, later a Linux container *(proposed, [ADR-0021](decisions/0021-backend-and-sync.md))* |
+| Server database | SQLite through EF Core; attachments in a SHA-256 keyed folder *(proposed, ADR-0021)* |
+| Auth | Own OAuth 2.1 / OpenID Connect server (OpenIddict), Google sign-in, user allowlist *(proposed, ADR-0021)* |
+| Sync | Hand-written pull/push over drift with a server change counter *(proposed, ADR-0021)* |
+| Remote access | Public HTTPS tunnel (Tailscale Funnel, fallback Cloudflare Tunnel), every endpoint behind OAuth *(proposed, ADR-0021)* |
 | Tests | flutter_test, mocktail, drift in-memory DB |
 
 ## Layout
@@ -47,6 +51,7 @@ packages/              # pure-Dart packages (no Flutter), part of the pub worksp
   spundee_ledger/      # ledger adapter, Spendee client, `ledger` CLI (ADR-0006, ADR-0009)
   spundee_records/     # entry record store: payment sources, attachments (ADR-0011)
 tool/                  # scripts; tool/ledger.cmd runs the ledger CLI
+server/                # ASP.NET Core backend (.NET solution), proposed in ADR-0021
 ```
 
 Pure-Dart packages under `packages/` are members of the pub workspace declared in the root
@@ -62,8 +67,28 @@ Every synced table has:
 - `deletedAt` — nullable; deletes are soft (tombstones) so they can sync.
 - `syncState` *(later)* — dirty flag / last synced version.
 
-Conflict policy (initial proposal): last-write-wins per record by `updatedAt`.
-Refined in the sync design task.
+Conflict policy *(proposed, [ADR-0021](decisions/0021-backend-and-sync.md))*: the server keeps
+a monotonic `version` per row; a push names the version it was based on. On a concurrent change
+the server merges per field: fields changed on one side are taken, a field changed on both sides
+goes to the later `updatedAt`, and the losing value is kept in a conflict log. Details in the
+sync engine task (TREK-27).
+
+## Backend *(proposed)*
+
+Decided in [ADR-0021](decisions/0021-backend-and-sync.md) (Proposed):
+
+- An ASP.NET Core server in `server/` runs on the owner's Windows PC as a Windows service and
+  listens on `localhost`. A public HTTPS tunnel (Tailscale Funnel, fallback Cloudflare Tunnel)
+  makes it reachable from the phones and from claude.ai; every data endpoint requires an OAuth
+  token from the server's own authorization server (Google sign-in, allowlist of two users).
+- SQLite through EF Core, attachments in a content-addressed folder, secrets encrypted with
+  ASP.NET Core Data Protection (key ring protected with DPAPI on the PC), nightly backups.
+- Server jobs (Spendee sync, PSD2 polling, market data, later the Trading 212 import) run on
+  Quartz.NET, are idempotent and catch up after the PC was off.
+- The app and the CLIs talk to it through a Dart client generated from the server's OpenAPI
+  document (`packages/spundee_api`).
+- The same build moves later to a Linux container on a VPS or a hosting service by copying the
+  data and changing configuration.
 
 ## Core domain (first cut)
 
