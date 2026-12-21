@@ -38,6 +38,7 @@ locate a primary reference.
 | P13 | Koordinační výbor KDP ČR, record 558/29.01.20 (558B), minutes <https://financnisprava.gov.cz/assets/cs/prilohy/d-prispevky-kv-kdp/ZAPIS_KV_KDP-06_2020.docx> | P (official coordination record, not binding law) |
 | P14 | Koordinační výbor KDP ČR, record 310/08.09.10, hosted at <https://www.danovykonzultant.cz/koordinacni-vybory/danovy-rezim-prijmu-plynoucich-ceskemu-danovemu-nerezidentovi-z-prevodu-cennych-papiru-vydanych-obchodnimi-spolecnostmi-se-sidlem-v-cr> | P (record) on a secondary host |
 | P15 | Zákon č. 89/2012 Sb., občanský zákoník (OZ), § 605, <https://www.zakonyprolidi.cz/cs/2012-89> | P |
+| P16 | GFŘ press release "Vyplňujete daňové přiznání za rok 2025?", 2026-02-24, <https://financnisprava.gov.cz/cs/financni-sprava/media-a-verejnost/tiskove-zpravy-gfr/tiskove-zpravy-2026/vyplnujete-danove-priznani-za-rok-2025> | P |
 | S1 | NSS judgment 2 Afs 4/2019-35 of 2019-12-19 (with ÚS IV. ÚS 563/20), as summarised at <https://www.dauc.cz/clanky/7682/revoluce-ve-zpusobu-prepoctu-cizomenovych-vydaju-vynalozenych-v-jinem-zdanovacim-obdobi>. The judgment itself was not opened. | S (summary of a primary ruling) |
 | S2 | Tax adviser and investor articles (taxero.cz, fisco.cz, dauc.cz, akcie.cz, svetinvestora.cz, forvismazars.com, money.cz, investnews.cz) | S |
 
@@ -100,8 +101,12 @@ current text, w) and x) cover unrelated income.
 - **Interaction with the time test**: D-59 says the two grounds "nelze kombinovat" and that under
   the value test the acquisition moment is not considered. [P4]
 - **Open question: do time-test-exempt proceeds count towards the 100 000 Kč?** The statute counts
-  "příjmy z úplatného převodu cenných papírů" without qualification. D-59 does not answer it.
-  Secondary sources differ. **Not resolved**; the report should show both totals (see section 12).
+  "příjmy z úplatného převodu cenných papírů" without qualification. D-59 does not answer it for
+  the current rule. Its bod 20 (at § 4) describes the 2014 rule: "V případě, že uvedený časový test
+  není splněn, jsou od daně z příjmu osvobozeny pouze příjmy z prodeje cenných papírů, pokud jejich
+  úhrn ve zdaňovacím období u poplatníka nepřesáhne částku 100 000 Kč" (then under § 10 odst. 3
+  písm. c)). That hints that only proceeds not exempt by the time test were counted, but it
+  concerns the old provision. [P4] Secondary sources differ. **Not resolved**; the report should show both totals (see section 12).
 - 100 000 Kč is also used by § 4 odst. 1 písm. t) for payouts on podílové listy when a fund is
   dissolved. [P1]
 
@@ -120,7 +125,9 @@ current text, w) and x) cover unrelated income.
   není od daně osvobozen"). [P1]
 - Secondary sources say a holding acquired before 2025 could use its value at 2024-12-31 as the
   expense for the taxable part. [S2] Not checked against the primary text.
-- Crypto-assets (písm. zk) were added to the cap in 2025 by a later amendment. [S2]
+- Crypto-assets (písm. zk) were added to the cap during 2025: "Od 14. února 2025 se do tohoto
+  limitu započítává rovněž osvobozený příjem z prodeje kryptoaktiv." [P16] The same page confirms
+  the 40 mil. Kč cap for securities and company shares from 2025-01-01, with the excess taxable.
 
 **Tax year 2026: cap removed for securities and company shares.**
 
@@ -186,9 +193,14 @@ current text, w) and x) cover unrelated income.
 - The FIFO and weighted-average methods for securities of the same kind come from accounting law
   (zákon o účetnictví § 25 odst. 4) and bind accounting entities and business assets. [P14]
 - **Official positions conflict:**
-  - KV KDP 310/08.09.10 (a non-resident selling Czech shares): MF said "lze tudíž použít obdobné
-    metody, jaké připouští zákon o účetnictví", i.e. FIFO or average by analogy. Status of the
-    record: disagreement (rozpor). [P14]
+  - KV KDP 310/08.09.10 (a non-resident selling shares of Czech companies): the disagreement
+    (rozpor) was **not** about lot matching. It concerned the presenter's proposal that the full
+    acquisition price be deductible under § 24 odst. 7 "bez jakéhokoliv omezení"; MF rejected that
+    (the deduction is limited to the proceeds, § 24 odst. 2 písm. w)). In passing, MF said that for
+    foreign accounting entities "lze tudíž použít obdobné metody, jaké připouští zákon o
+    účetnictví" (§ 25 odst. 4 ZoÚ), i.e. FIFO or average by analogy. The record does not show MF
+    explicitly accepting the presenter's choice of method, and the context is § 24 (business
+    income of an accounting entity), not § 10. [P14]
   - KV KDP 558/29.01.20 (558B) (an individual selling a gradually acquired s.r.o. share, partly
     exempt): GFŘ stated "Aplikace účetních metod je v případě příjmu podle § 10 nepřijatelná" and
     allowed only a proportional allocation by acquisition price. Conclusion: partial agreement.
@@ -330,7 +342,10 @@ The law covers EU/Czech restructurings; for US and other non-EU issuers there ar
   or restarted by certain acts, at most 10 years (DŘ § 148). Lots can be many years older than the
   sale, so proof of purchase must be kept for the whole holding period plus that window. [P10]
 - **Broker documents**: no primary rule names documents. Foreign-language documents are submitted
-  in the original with a Czech translation unless the tax office waives it (DŘ § 76 odst. 2). [P10]
+  in the original together with a Czech translation; the tax office may declare that it does not
+  need the translation, or that it requires an officially certified translation (úředně ověřený
+  překlad), also generally on its official notice board (DŘ § 76 odst. 2). [P10] Check the local
+  tax office's requirement before filing.
   Whether Finanční správa accepts Trading 212 statements and trade confirmations as sufficient proof
   is **not confirmed**; keep the broker's own exports (annual statement, trade history CSV) next to
   any computed report.
@@ -343,9 +358,10 @@ owner's**, to be recorded in the TREK-104 ADR after the owner's adviser has seen
 ### 12.1 Owner decisions
 
 1. **Lot matching method.**
-   - *FIFO*: works naturally with the per-security time test; widely used in practice; MF accepted
-     accounting-method analogies (KV 310). Weak point: GFŘ called accounting methods "nepřijatelná"
-     for § 10 in KV 558B (a company share, not listed securities).
+   - *FIFO*: works naturally with the per-security time test; widely used in practice; MF mentioned
+     accounting-method analogies in passing for foreign accounting entities (KV 310). Weak point:
+     GFŘ called accounting methods "nepřijatelná" for § 10 in KV 558B (a company share, not listed
+     securities).
    - *Weighted average*: simpler totals; but it blurs acquisition days, so the time test needs an
      extra per-lot rule, and the same GFŘ objection applies.
    - *Specific identification*: closest to "the price at which this security was acquired"
@@ -366,16 +382,28 @@ owner's**, to be recorded in the TREK-104 ADR after the owner's adviser has seen
      2 Afs 4/2019).
    - **Recommendation: compute both** and let the owner pick per tax year; default to the daily rate
      for the trade day, purchase leg at the purchase day's rate, sale leg at the sale day's rate.
-4. **Rate day.** Trade day (recommended default; the day the price and the expense are fixed) or
-   settlement day. Owner decision, open in the law.
+4. **Exchange rate day.** Trade day (recommended default; the day the price and the expense are
+   fixed) or settlement day. Owner decision, open in the law. This choice is separate from the
+   time-test days in item 6.
 5. **Fees in cost and proceeds.** Recommendation: commission, stamp duty and French FTT added to the
    purchase cost of the lot; commission and FINRA/SEC fees deducted as sale expenses; the
    currency conversion fee shown **separately** with a switch, default excluded until the adviser
    confirms. Fees of a buy are split across partial sales pro rata by quantity.
-6. **Time-test boundary.** Recommendation: acquisition day = trade day in Europe/Prague plus a
-   configurable settlement lag, and a lot is exempt only if the sale day is **after** the third
-   anniversary of the acquisition day. Flag sales within a few days of the boundary as "borderline,
-   check settlement dates" instead of deciding them silently.
+6. **Time-test days.** Recommendation:
+   - **Acquisition day = settlement day**, as Pokyn D-59 places acquisition at the credit to the
+     owner's account (section 2.1). Compute it as the trade day (Europe/Prague date) plus the
+     market's settlement lag in business days: **T+1 for US trades** (since 2024-05-28; T+2
+     before), **T+2 for EU and UK trades**. These lags are an **assumption to check**: the Trading
+     212 API and CSV export do not contain a settlement date, and exchange holidays shift the real
+     day. Keep the lag per market configurable.
+   - **Sale day = trade day.** The law does not say whether the transfer happens at trade or at
+     settlement; the earlier day is the cautious choice, because it can only make a sale taxable,
+     never wrongly exempt.
+   - A lot is exempt only if the sale day is **after** the third anniversary of the acquisition
+     day. Using the trade day as the acquisition day would end the period 1 to 2 business days too
+     early and could mark a sale exempt that the guidance does not allow.
+   - Flag sales within a few business days of the boundary as "borderline, check settlement
+     dates" instead of deciding them silently.
 7. **100 000 Kč value test totals.** Recommendation: show (a) gross proceeds of all sales and
    (b) gross proceeds of sales not exempt by the time test, and say which one is under 100 000 Kč;
    the question is open in the sources, so the owner's adviser decides which counts.
@@ -391,11 +419,14 @@ currency differs; order id. Per sell fill: the same plus the broker's realised P
 check. Splits and other quantity changes (TREK-103 fill type). ČNB daily rates (api.cnb.cz) for
 every trade day and every month-end, for every currency involved, cached; the published uniform
 rates as a check. Current positions per ISIN (TREK-103) for the open-lot check. The tax year and
-the owner's settings from 12.1.
+the owner's settings from 12.1, including the settlement lag per market (an assumption; the
+Trading 212 data has no settlement date) and the exchange or market of each instrument so the lag
+can be chosen. A business-day calendar for that market (at least weekends; exchange holidays
+improve the estimate).
 
 ### 12.3 Report output
 
-Per sale: matched lots (buy day, quantity, cost in instrument currency and CZK, rate used, fees by
+Per sale: matched lots (buy trade day, assumed settlement day, quantity, cost in instrument currency and CZK, rate used, fees by
 type), proceeds in CZK, sale fees, gain, holding days, time-test flag (exempt, taxable,
 borderline). Per year: gross proceeds (both totals of 12.1 item 7), taxable gains, taxable losses,
 net taxable result (floored at zero for the return, with the ignored loss shown), exempt proceeds,
@@ -405,8 +436,12 @@ claim to fill the form.
 
 ### 12.4 Edge cases to test
 
-- Sale exactly on the third anniversary (taxable), the day after (exempt), and 29 February
-  acquisitions (anniversary in a non-leap year: OZ § 605 places it on the last day of February).
+- Sale (trade day) exactly on the third anniversary of the settlement day (taxable), the day
+  after (exempt), and on the anniversary of the trade day but before that of the settlement day
+  (taxable). 29 February acquisitions (anniversary in a non-leap year: OZ § 605 places it on the
+  last day of February).
+- Settlement lag: a US buy on a Friday settles on Monday (T+1); an EU/UK buy on a Thursday settles
+  on Monday (T+2); a US buy before 2024-05-28 uses T+2.
 - A fill late in the US session whose UTC date differs from the Prague date.
 - Partial sale of one lot; a sale closing several lots; several partial sales of one lot over
   years.
