@@ -10,24 +10,48 @@ public sealed class SecretStoreTests
 {
     private const string PlainValue = "plain-test-value-1234567890";
 
+    private static readonly string[] DatabaseFiles = ["spundee.db", "spundee.db-wal"];
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
     public async Task Set_then_get_returns_the_value_and_the_database_holds_only_ciphertext()
     {
-        await using var factory = new SpundeeServerFactory();
-        await SetAsync(factory, "spendee.refresh-token", PlainValue);
+        var dataDirectory = SpundeeServerFactory.NewDataDirectory();
+        await using (var factory = new SpundeeServerFactory(dataDirectory: dataDirectory, keepData: true))
+        {
+            await SetAsync(factory, "spendee.refresh-token", PlainValue);
 
-        Assert.Equal(PlainValue, await GetAsync(factory, "spendee.refresh-token"));
-        Assert.Null(await GetAsync(factory, "never-set"));
+            Assert.Equal(PlainValue, await GetAsync(factory, "spendee.refresh-token"));
+            Assert.Null(await GetAsync(factory, "never-set"));
+        }
 
-        SqliteConnection.ClearAllPools();
-        var databaseBytes = await File.ReadAllBytesAsync(Path.Combine(factory.DataDirectory, "spundee.db"), Ct);
-        var walFile = Path.Combine(factory.DataDirectory, "spundee.db-wal");
-        var walBytes = File.Exists(walFile) ? await File.ReadAllBytesAsync(walFile, Ct) : [];
-        var needle = Encoding.UTF8.GetBytes(PlainValue);
-        Assert.Equal(-1, databaseBytes.AsSpan().IndexOf(needle));
-        Assert.Equal(-1, walBytes.AsSpan().IndexOf(needle));
+        // The server is stopped (connections closed), and the files are opened with full sharing
+        // anyway, so nothing else holding them can make the read fail.
+        try
+        {
+            var needle = Encoding.UTF8.GetBytes(PlainValue);
+            foreach (var file in DatabaseFiles.Select(f => Path.Combine(dataDirectory, f)))
+            {
+                var bytes = File.Exists(file) ? await ReadSharedAsync(file) : [];
+                Assert.Equal(-1, bytes.AsSpan().IndexOf(needle));
+            }
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            Directory.Delete(dataDirectory, recursive: true);
+        }
+    }
+
+    /// <summary>Reads a file without denying other readers or writers (SQLite, Data Protection).</summary>
+    internal static async Task<byte[]> ReadSharedAsync(string path)
+    {
+        await using var stream = new FileStream(
+            path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 4096, useAsync: true);
+        using var memory = new MemoryStream();
+        await stream.CopyToAsync(memory, Ct);
+        return memory.ToArray();
     }
 
     [Fact]
@@ -50,7 +74,7 @@ public sealed class SecretStoreTests
         Assert.NotEmpty(keyFiles);
         foreach (var file in keyFiles)
         {
-            var xml = await File.ReadAllTextAsync(file, Ct);
+            var xml = Encoding.UTF8.GetString(await ReadSharedAsync(file));
             Assert.Contains("encryptedSecret", xml, StringComparison.Ordinal);
             Assert.Contains("EncryptedXmlDecryptor", xml, StringComparison.Ordinal);
             Assert.DoesNotContain("<value>", xml, StringComparison.Ordinal);
