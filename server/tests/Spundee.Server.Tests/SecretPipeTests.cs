@@ -126,6 +126,28 @@ public sealed class SecretPipeTests
     }
 
     [Fact]
+    public async Task Invalid_owner_sid_disables_the_pipe_but_not_the_server()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Skip("The owner SID is used on Windows only.");
+            return;
+        }
+
+        await using var factory = new SpundeeServerFactory(
+            settings: new Dictionary<string, string> { ["Spundee:Secrets:OwnerSid"] = "not-a-sid" });
+
+        var listener = factory.Services.GetRequiredService<SecretPipeListener>();
+        var exception = await Assert.ThrowsAsync<ArgumentException>(
+            () => listener.Listening.WaitAsync(TimeSpan.FromSeconds(10), Ct));
+        Assert.Contains("OwnerSid", exception.Message, StringComparison.Ordinal);
+
+        await Task.Delay(200, Ct);
+        using var client = factory.CreateClient();
+        Assert.True((await client.GetAsync(new Uri("/health", UriKind.Relative), Ct)).IsSuccessStatusCode);
+    }
+
+    [Fact]
     public async Task Client_sends_nothing_to_a_pipe_server_that_is_not_the_service()
     {
         if (!OperatingSystem.IsWindows())

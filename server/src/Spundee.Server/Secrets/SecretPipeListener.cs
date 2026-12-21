@@ -57,9 +57,10 @@ internal sealed partial class SecretPipeListener(
         {
             current = CreateServer(firstInstance: true);
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
         {
-            // Never crash the server for this; the secrets command stays unavailable.
+            // Never crash the server for this (a taken pipe name, or an invalid
+            // Spundee:Secrets:OwnerSid); the secrets command stays unavailable.
             LogPipeUnavailable(exception, settings.PipeName);
             _listening.TrySetException(exception);
             return;
@@ -99,7 +100,7 @@ internal sealed partial class SecretPipeListener(
         {
             // Shutting down.
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
         {
             LogPipeUnavailable(exception, settings.PipeName);
         }
@@ -133,8 +134,23 @@ internal sealed partial class SecretPipeListener(
     }
 
     [SupportedOSPlatform("windows")]
-    private SecurityIdentifier? OwnerSid() =>
-        string.IsNullOrWhiteSpace(settings.OwnerSid) ? null : new SecurityIdentifier(settings.OwnerSid.Trim());
+    private SecurityIdentifier? OwnerSid()
+    {
+        if (string.IsNullOrWhiteSpace(settings.OwnerSid))
+        {
+            return null;
+        }
+
+        try
+        {
+            return new SecurityIdentifier(settings.OwnerSid.Trim());
+        }
+        catch (ArgumentException exception)
+        {
+            throw new ArgumentException(
+                $"{SecretPipeSettings.SectionName}:OwnerSid is not a valid SID (for example S-1-5-21-...).", exception);
+        }
+    }
 
     private async Task HandleAsync(NamedPipeServerStream pipe, CancellationToken stoppingToken)
     {

@@ -10,6 +10,8 @@ public sealed class SecretsCommandTests
     [InlineData("secrets set")]
     [InlineData("secrets set a value-as-argument")]
     [InlineData("secrets list")]
+    [InlineData("secrets set a --multi")]
+    [InlineData("secrets set a --multiline extra")]
     public async Task Anything_but_set_with_one_name_prints_usage(string commandLine)
     {
         using var output = new StringWriter();
@@ -19,7 +21,7 @@ public sealed class SecretsCommandTests
             commandLine.Split(' '), output, error, TestContext.Current.CancellationToken);
 
         Assert.Equal(2, exitCode);
-        Assert.Contains("Usage: Spundee.Server secrets set <name>", error.ToString(), StringComparison.Ordinal);
+        Assert.Contains("Usage: Spundee.Server secrets set <name> [--multiline]", error.ToString(), StringComparison.Ordinal);
         Assert.Empty(output.ToString());
     }
 

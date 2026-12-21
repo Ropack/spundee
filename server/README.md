@@ -157,8 +157,8 @@ On the PC the certificate lives in `LocalMachine\My` with a **non-exportable** p
 file ACL adds read access for `NT SERVICE\SpundeeServer` only. Local administrators can still
 read the key (they can do anything on the machine); that is accepted on a single-owner PC.
 
-`install-service.ps1` runs this on the first install. By hand, in an elevated PowerShell, after
-the service exists:
+`install-service.ps1` creates the certificate on the first install. By hand, in an elevated
+PowerShell, after the service exists:
 
 ```powershell
 .\server\deploy\new-dataprotection-certificate.ps1 -PfxPath E:\spundee-dataprotection.pfx
@@ -193,6 +193,24 @@ exports (oldest first) and restart:
 Restart-Service SpundeeServer
 ```
 
+### Owner of the secrets
+
+`install-service.ps1` records the Windows user who runs it as the
+only user (besides the service) allowed to run `secrets set` (`Spundee:Secrets:OwnerSid`). If
+you elevate with a separate administrator account (a UAC credentials prompt), pass your daily
+account's SID, or that account will be refused:
+
+```powershell
+# In your daily (non-elevated) console:
+[System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+# In the elevated console:
+.\server\deploy\install-service.ps1 -OwnerSid S-1-5-21-...
+```
+
+To change it later: `.\server\deploy\set-service-setting.ps1 -Name Spundee__Secrets__OwnerSid -Value <SID>`
+and restart the service. An invalid SID leaves the server running but the secrets pipe off (an
+error in the event log).
+
 ### Setting a secret
 
 In your own console (not elevated is fine), with the service running:
@@ -205,6 +223,18 @@ It asks for the value at a hidden prompt and sends it to the service, which encr
 it under its own identity. The value is never accepted as an argument, an environment variable
 or redirected input, and never printed. Names: up to 64 lowercase letters, digits, `.`, `_`, `-`;
 values up to 16 KiB. There is no command to read a secret back.
+
+The prompt takes **one line**. If you paste several lines into it, the command reads and
+discards all of the pasted input, refuses the value and sends nothing, so no part of it reaches
+your shell or its history file. For a **multi-line value such as a PEM private key**, add
+`--multiline`, paste the whole key, then type a line with only `.` and press Enter:
+
+```powershell
+& "$env:ProgramFiles\Spundee\Server\Spundee.Server.exe" secrets set enablebanking.private-key --multiline
+```
+
+The lines are stored joined with `\n` (the final `.` line is not part of the value). Input after
+the `.` line is discarded the same way and the value is refused.
 
 The command talks to the service over the local named pipe `\\.\pipe\spundee-server-secrets`:
 
