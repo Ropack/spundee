@@ -1373,7 +1373,11 @@ ledger <command> [options] [--pretty]
                                     entry records (local store, no Spendee)
   record show --id R | --transaction T
   record update --id R | --transaction T [--source S | --no-source]
-                [--joint yes|no|auto] [--payee P | --no-payee] [--dry-run]
+                [--joint yes|no|auto] [--payee P | --no-payee]
+                [--original-currency C --original-amount A --exchange-rate X
+                 | --no-original]
+                [--paid-amount A --settlement-source S | --no-paid]
+                [--dry-run]
   record delete --id R | --transaction T [--dry-run]
                                     soft-delete a record (not in Spendee)
   record attach --id R | --transaction T --file F [--file F2 ...]

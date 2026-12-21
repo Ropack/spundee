@@ -52,6 +52,7 @@ packages/              # pure-Dart packages (no Flutter), part of the pub worksp
   spundee_ledger/      # ledger adapter, Spendee client, `ledger` CLI (ADR-0006, ADR-0009)
   spundee_records/     # entry record store: payment sources, attachments (ADR-0011)
   spundee_invest/      # read-only Trading 212 history import, `invest` CLI (ADR-0020)
+  spundee_api/         # generated Dart client of the server API (ADR-0021, TREK-111)
 tool/                  # scripts; tool/ledger.cmd runs the ledger CLI, tool/invest.cmd the invest CLI
 server/                # ASP.NET Core backend (.NET solution), ADR-0021
 web/                   # web frontend for browsing backend data (React + TypeScript, Vite), ADR-0023
@@ -96,6 +97,8 @@ Decided in [ADR-0021](decisions/0021-backend-and-sync.md):
   document (`packages/spundee_api`).
 - The same build moves later to a Linux container on a VPS or a hosting service by copying the
   data and changing configuration.
+- Server layout, commands, configuration, Windows service install and container build:
+  [server/README.md](../server/README.md).
 
 ## Core domain (first cut)
 
@@ -131,4 +134,7 @@ ledger (TREK-72). It never lives in the repository.
 - Domain logic: plain unit tests.
 - Repositories/DAOs: drift in-memory DB.
 - Widgets: widget tests for screens with non-trivial behavior.
-- CI runs format check, analyze, tests on every PR.
+- Server: xUnit v3 with `WebApplicationFactory` integration tests against a temporary SQLite
+  file (`server/tests/`).
+- CI runs format check, analyze, tests on every PR; a second job runs `dotnet format
+  --verify-no-changes`, `dotnet build` and `dotnet test` for `server/`.

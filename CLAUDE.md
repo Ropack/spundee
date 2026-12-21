@@ -43,13 +43,15 @@ flutter run -d emulator-5554  # Android emulator (start via `flutter emulators -
 dart run build_runner build --delete-conflicting-outputs   # after changing codegen sources
 cd packages/spundee_ledger; dart test                       # tests of the pure-Dart ledger package
 cd packages/spundee_invest; dart test                       # tests of the Trading 212 import package
+cd server; dotnet format --verify-no-changes; dotnet build; dotnet test   # server (.NET 10 SDK, see server/README.md)
 ```
 
 Definition of done for any change: `dart format --set-exit-if-changed .`, `flutter analyze` (no issues)
-and `flutter test` all pass (plus `dart test` in each changed package under `packages/`).
+and `flutter test` all pass (plus `dart test` in each changed package under `packages/`, and
+`dotnet format --verify-no-changes`, `dotnet build` and `dotnet test` in `server/` when it changed).
 
 ## Environment notes (Windows dev machine)
 
-- Flutter SDK: `C:\dev\flutter` (stable). Bun + Trekker (`@obsfx/trekker` >= 1.12) in `~/.bun/bin`.
+- Flutter SDK: `C:\dev\flutter` (stable). .NET 10 SDK in `C:\Program Files\dotnet` (machine-wide). Bun + Trekker (`@obsfx/trekker` >= 1.12) in `~/.bun/bin`.
 - `TEMP` is on a RAM disk (`R:`) which breaks winget; set `TEMP`/`TMP` to `C:\dev\_tmp` for installers.
 - Shell tools: PowerShell 5.1 and Git Bash are both available.
