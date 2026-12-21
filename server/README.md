@@ -78,9 +78,15 @@ The scripts need an elevated PowerShell and the .NET 10 SDK. Run them from the r
 
 `install-service.ps1` publishes to `%ProgramFiles%\Spundee\Server`, creates the service
 `SpundeeServer` with automatic start and restart on failure, running as the virtual account
-`NT SERVICE\SpundeeServer`, grants that account Modify on the data folder only, registers the
+`NT SERVICE\SpundeeServer`, locks down the data folder (below), registers the
 `SpundeeServer` event log source, starts the service and checks `http://localhost:5080/health`.
 Logs (warnings and errors) go to the Windows Application event log, source `SpundeeServer`.
+
+The data folder ACL is least privilege. A folder under `C:\ProgramData` would otherwise inherit
+read and create rights for every local user (`BUILTIN\Users`), who could then read the database
+or plant files among the attachments. `deploy/set-data-acl.ps1` (run by the install script on
+every run) removes inheritance and leaves only SYSTEM and Administrators (full control) and the
+service account (Modify), using well-known SIDs so it works on non-English Windows.
 
 The same by hand, in an elevated PowerShell:
 
@@ -91,7 +97,8 @@ sc.exe config SpundeeServer obj= "NT SERVICE\SpundeeServer"
 sc.exe failure SpundeeServer reset= 86400 actions= restart/60000/restart/60000/restart/60000
 New-EventLog -LogName Application -Source SpundeeServer
 New-Item -ItemType Directory -Force "$env:ProgramData\spundee\server"
-icacls "$env:ProgramData\spundee\server" /grant "NT SERVICE\SpundeeServer:(OI)(CI)M"
+icacls "$env:ProgramData\spundee\server" /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' 'NT SERVICE\SpundeeServer:(OI)(CI)M'
+icacls "$env:ProgramData\spundee\server" /setowner '*S-1-5-32-544'
 Start-Service SpundeeServer
 Invoke-WebRequest http://localhost:5080/health -UseBasicParsing
 ```

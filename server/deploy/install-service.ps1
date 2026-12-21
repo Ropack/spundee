@@ -10,7 +10,9 @@
     - Creates the service "SpundeeServer" (automatic start, restart on failure) running as the
       virtual account "NT SERVICE\SpundeeServer", which has no password and no rights beyond
       what this script grants.
-    - Grants that account Modify on the data folder (%PROGRAMDATA%\spundee\server) only.
+    - Sets a least-privilege ACL on the data folder (%PROGRAMDATA%\spundee\server), see
+      set-data-acl.ps1: no inherited entries; SYSTEM and Administrators full control, the
+      service account Modify. Owner: Administrators.
     - Registers the "SpundeeServer" event log source, starts the service and checks
       http://localhost:5080/health.
 
@@ -59,14 +61,18 @@ if (-not $existing) {
 
 # Restart after a crash: after 1 minute, three times; the failure count resets after a day.
 & sc.exe failure $serviceName reset= 86400 actions= restart/60000/restart/60000/restart/60000 | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "sc.exe failure failed with exit code $LASTEXITCODE." }
 
 if (-not [System.Diagnostics.EventLog]::SourceExists($serviceName)) {
     New-EventLog -LogName Application -Source $serviceName
 }
 
-New-Item -ItemType Directory -Force -Path $DataDir | Out-Null
-& icacls.exe $DataDir /grant "${account}:(OI)(CI)M" | Out-Null
-if ($LASTEXITCODE -ne 0) { throw "icacls failed with exit code $LASTEXITCODE." }
+# Least-privilege ACL on every run, so an update also fixes an older folder: only SYSTEM,
+# Administrators and the service account; nothing inherited from C:\ProgramData.
+& (Join-Path $PSScriptRoot 'set-data-acl.ps1') -DataDir $DataDir -Account $account
+# Administrators own the folder, not the user who ran this script.
+& icacls.exe $DataDir /setowner '*S-1-5-32-544' | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "icacls /setowner failed with exit code $LASTEXITCODE." }
 
 Write-Host "Starting $serviceName..."
 Start-Service -Name $serviceName
