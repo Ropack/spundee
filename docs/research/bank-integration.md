@@ -78,10 +78,13 @@ Checked with the read-only import CLI (`packages/spundee_invest`, ADR-0020).
   `WITHDRAW`, `DEPOSIT`, `FEE`, `TRANSFER`, `INTEREST_ON_FREE_CASH` and `LENDING_INTEREST`, with
   the fields `amount`, `currency`, `dateTime`, `reference` and `type`. Card payments are not
   documented there.
-- **Checked on a real account (2026-12-18)**: the endpoint returns no card type and **no
-  merchant, category or card field**; every item has exactly the fields `amount`, `currency`,
-  `dateTime`, `reference` and `type`. Card payments appear as plain `WITHDRAW` rows (to be
-  confirmed against the app on a sample day).
+- **Checked on a real account (2026-12-18, confirmed against the app 2026-12-21)**: the
+  endpoint returns no card type and **no merchant, category or card field**; every item has
+  exactly the fields `amount`, `currency`, `dateTime`, `reference` and `type`. Card payments
+  appear as plain `WITHDRAW` rows with the same amount as in the app. `dateTime` is the
+  **booking time, not the payment time**: up to about a day after the payment date the app
+  shows. Matching card payments to other entries (notifications, receipts) must therefore use
+  the amount plus a window of about two days, not the exact date.
 - **Consequence for a later Spendee import (TREK-60)**: the API gives the amount, currency,
   time and a stable `reference` for each card payment, enough to deduplicate and to match
   notification or receipt entries, but **no merchant**. Card payments cannot be told apart from
@@ -246,8 +249,9 @@ notification listener works for any of them as a fallback. GoCardless is no long
 2. Does the Partners Banka app send a push notification for card payments and incoming
    transfers? What is the exact text?
 3. In Trading 212, create a read-only API key with `history:transactions` scope: do card
-   payments appear as `WITHDRAW` rows? **Answered (TREK-103, 2026-12-18): yes, as plain `WITHDRAW`
-   rows without merchant.**
+   payments appear as `WITHDRAW` rows? **Answered (TREK-103, 2026-12-18, confirmed against the
+   app 2026-12-21): yes, as plain `WITHDRAW` rows without merchant, timed at booking (0 to 1 day
+   after the payment).**
 4. Partners Banka: what format is the transaction-history download (PDF, CSV, other)?
 5. Is a sideloaded APK acceptable for the owner's phone (notification access is then a manual
    "allow restricted settings" step), or must the app go through the Play Store?
