@@ -40,7 +40,7 @@ dotnet run --project src/Spundee.Server  # Development: http://localhost:5080, d
 
 In Development, `http://localhost:5080/swagger` shows Swagger UI and `/openapi/v1.json` the
 document. Both are off in every other environment; the build writes the document to
-`openapi/Spundee.Server.json` anyway (for the generated Dart client, TREK-111).
+`openapi/Spundee.Server.json` anyway (input of the generated Dart client in `packages/spundee_api`; regenerate it after API changes).
 
 ## Configuration
 

@@ -32,6 +32,12 @@ jobs:
       - name: Test the Trading 212 import
         run: dart test
         working-directory: packages/spundee_invest
+      - name: Test the generated API client
+        run: dart test
+        working-directory: packages/spundee_api
+      - name: Generated API client is up to date with the OpenAPI document
+        run: dart run tool/generate.dart --check
+        working-directory: packages/spundee_api
       - run: flutter build web --release
 
   server:

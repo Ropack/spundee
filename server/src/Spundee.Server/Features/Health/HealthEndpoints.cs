@@ -1,4 +1,3 @@
-using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Spundee.Server.Data;
@@ -21,10 +20,17 @@ internal static class HealthEndpoints
 
     public static IEndpointRouteBuilder MapHealthEndpoints(this IEndpointRouteBuilder endpoints)
     {
-        endpoints.MapHealthChecks(Path, new HealthCheckOptions
-        {
-            ResponseWriter = static (_, _) => Task.CompletedTask,
-        });
+        // A plain minimal API endpoint (not MapHealthChecks), so the OpenAPI document and the
+        // generated Dart client (TREK-111) include it.
+        endpoints.MapGet(Path, static async (HealthCheckService health, CancellationToken ct) =>
+            (await health.CheckHealthAsync(ct)).Status == HealthStatus.Unhealthy
+                ? Results.StatusCode(StatusCodes.Status503ServiceUnavailable)
+                : Results.Ok())
+            .WithTags("Health")
+            .WithName("GetHealth")
+            .WithSummary("200 when the server can open its database, 503 otherwise.")
+            .Produces(StatusCodes.Status200OK)
+            .Produces(StatusCodes.Status503ServiceUnavailable);
         return endpoints;
     }
 }
