@@ -27,6 +27,11 @@ class FakeT212 {
   /// Responses to send before the normal ones (status, headers, body).
   final queued = <(int, Map<String, String>, String)>[];
 
+  /// When set and it returns a response, that response is sent instead of
+  /// the normal one (for example to fail one page). It may also throw, like
+  /// a network error.
+  http.Response? Function(http.Request request)? intercept;
+
   /// Rate limit headers added to every normal response.
   Map<String, String> rateHeaders = {
     'x-ratelimit-limit': '20',
@@ -41,6 +46,8 @@ class FakeT212 {
     if (request.method != 'GET') {
       return http.Response('read-only client sent ${request.method}', 500);
     }
+    final intercepted = intercept?.call(request);
+    if (intercepted != null) return intercepted;
     if (queued.isNotEmpty) {
       final (status, headers, body) = queued.removeAt(0);
       return http.Response(body, status, headers: headers);

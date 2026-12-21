@@ -134,7 +134,11 @@ Real trade data, exports and account ids never go into git, Trekker or PRs (publ
 - **Idempotency and incremental sync.** API rows are keyed by the API's ids (fill id,
   `reference`); a re-sync updates changed rows and adds nothing else. The first sync of a kind
   walks every page; later ones stop after the first page whose items are all stored (newest
-  first). Each page is one transaction; an interrupted first sync is repeated in full.
+  first). Each page is one transaction. A sync records its start in `sync_state` before the
+  first page and clears the mark when it finishes; when the next sync finds the mark still set
+  (an error or crash in between), it walks every page, so an interrupted incremental sync
+  cannot leave a gap behind the first, already stored page. A repeating `nextPagePath` stops
+  the sync with an error.
 - **CSV fallback and dedup.** The parser reads the header row (any column order, currency in a
   `Currency (X)` column or in the header like `Total (EUR)`), maps trade, dividend and cash
   actions to the same normalised rows, and skips other actions by name. A CSV row and an API
@@ -142,9 +146,12 @@ Real trade data, exports and account ids never go into git, Trekker or PRs (publ
   `EOF<n>` and API order id `<n>`; CSV ID and API `reference`), otherwise by a match key (trade:
   ISIN, side, quantity, time to the second; dividend: ISIN, UTC pay day, quantity; cash: type,
   absolute amount, time to the second). API values win. CSV rows are re-recognised by their ID
-  (or, without one, by their content). The layout, the time zone (read as UTC) and the id
-  correspondence are confirmed on a real export by the owner, locally, with
-  `import-csv --dry-run`; only counts are reported.
+  (or, without one, by their content, so two truly identical ID-less rows in one export
+  collapse into one; rare and accepted). The layout, the time zone (read as UTC) and the id
+  correspondence are to be confirmed on a real export by the owner, locally, with
+  `import-csv --dry-run` after a sync; only counts are reported. **The owner skipped this check
+  in TREK-103 (2026-12-18)**, so the CSV path is verified on made-up fixtures only; the package
+  README says how to run it later.
 - **Privacy.** Nothing under `<home>` goes into the repository; `.gitignore` blocks CSV files in
   the package except the made-up fixtures. Tests use made-up data only. `status` shows counts
   and API field names, never values. Sessions report only counts to Trekker and PRs.

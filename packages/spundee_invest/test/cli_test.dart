@@ -141,19 +141,50 @@ void main() {
   });
 
   test('the client makes GET requests only', () {
-    // Read the source: every use of the HTTP client is a GET, and no other
-    // library file touches HTTP.
-    for (final f in Directory(
-      'lib',
-    ).listSync(recursive: true).whereType<File>()) {
+    // Read the source: no write verb is called on anything, whatever the
+    // receiver is named, and no request object is built by hand. `delete`
+    // is allowed only on receivers that are not HTTP clients (the key
+    // store has a `delete`).
+    final writeVerb = RegExp(
+      r'\.\s*(post|put|patch|head|send|postUrl|putUrl|patchUrl|deleteUrl|'
+      r'headUrl|openUrl)\s*\(',
+    );
+    final httpDelete = RegExp(
+      r'\b\w*(http|client)\w*\s*\.\s*delete\s*\(',
+      caseSensitive: false,
+    );
+    final handBuilt = RegExp(
+      r'\b(Request|StreamedRequest|MultipartRequest|HttpClient)\s*\(',
+    );
+    for (final f in [
+      ...Directory('lib').listSync(recursive: true),
+      ...Directory('bin').listSync(recursive: true),
+    ].whereType<File>()) {
       final text = f.readAsStringSync();
-      final calls = RegExp(r'_http\s*\.\s*(\w+)').allMatches(text);
-      expect(
-        calls.map((m) => m.group(1)).toSet()..remove('get'),
-        isEmpty,
-        reason: f.path,
-      );
-      expect(text, isNot(contains('http.Request(')), reason: f.path);
+      for (final re in [writeVerb, httpDelete, handBuilt]) {
+        expect(
+          re.allMatches(text).map((m) => m.group(0)).toList(),
+          isEmpty,
+          reason: '${f.path}: ${re.pattern}',
+        );
+      }
     }
+    // The patterns do catch the calls they are meant to catch.
+    for (final bad in [
+      'httpClient.post(uri)',
+      'http.post(uri)',
+      'client . put(uri)',
+      '_http.send(request)',
+      'http.delete(uri)',
+      'http.StreamedRequest(\'POST\', uri)',
+      'HttpClient()',
+    ]) {
+      expect(
+        [writeVerb, httpDelete, handBuilt].any((re) => re.hasMatch(bad)),
+        isTrue,
+        reason: bad,
+      );
+    }
+    expect(httpDelete.hasMatch('credentials.delete()'), isFalse);
   });
 }

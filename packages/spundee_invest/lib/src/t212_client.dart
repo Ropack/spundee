@@ -90,9 +90,19 @@ class T212Client {
 
   /// Reads all pages of [endpoint], newest first, as the API returns them.
   /// The caller may stop early (incremental sync) by cancelling the stream.
+  /// A `nextPagePath` that was already read stops the walk with
+  /// `unexpected_response`, so a repeating cursor cannot loop forever.
   Stream<HistoryPage> pages(HistoryEndpoint endpoint, {int limit = 50}) async* {
     String? path = '${endpoint.path}?limit=$limit';
+    final seen = <String>{};
     while (path != null) {
+      if (!seen.add(path)) {
+        throw InvestException(
+          'unexpected_response',
+          'Trading 212 returned the same "nextPagePath" twice for '
+              '${endpoint.path}; stopped to avoid an endless loop.',
+        );
+      }
       final page = await _getPage(_resolve(endpoint, path));
       yield page;
       path = page.nextPagePath;
@@ -176,6 +186,7 @@ class T212Client {
                 '${attempt + 1} attempts.',
           );
         }
+        stats.retries++;
         await _backoff(attempt++);
         continue;
       }

@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:http/http.dart' as http;
+
 import 'package:spundee_invest/spundee_invest.dart';
 import 'package:test/test.dart';
 
@@ -94,6 +96,39 @@ void main() {
     // Three requests: waits before the second and the third.
     expect(sleeps, hasLength(2));
     expect(sleeps.first, const Duration(seconds: 30, milliseconds: 500));
+  });
+
+  test('stops when nextPagePath repeats', () async {
+    api.intercept = (r) => http.Response(
+      jsonEncode({
+        'items': [transactionItem(reference: 'L')],
+        'nextPagePath': '/api/v0/equity/history/transactions?cursor=7',
+      }),
+      200,
+    );
+    await expectLater(
+      client().pages(HistoryEndpoint.transactions).toList(),
+      throwsA(
+        isA<InvestException>().having(
+          (e) => e.code,
+          'code',
+          'unexpected_response',
+        ),
+      ),
+    );
+    expect(api.requests, hasLength(2));
+  });
+
+  test('retries a network error and counts the retry', () async {
+    var failures = 2;
+    api.intercept = (r) {
+      if (failures-- > 0) throw http.ClientException('connection reset');
+      return null;
+    };
+    final c = client();
+    await c.probe(HistoryEndpoint.transactions);
+    expect(api.requests, hasLength(3));
+    expect(c.stats.retries, 2);
   });
 
   test('retries after 429 using the reset header, then succeeds', () async {

@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:http/http.dart' as http;
+
 import 'package:spundee_invest/spundee_invest.dart';
 import 'package:test/test.dart';
 
@@ -82,6 +84,47 @@ void main() {
       final r = await syncHistory(client(), store);
       expect(r[HistoryKind.transaction]!.outcomes[PutOutcome.added], 1);
       expect(store.list(HistoryKind.transaction), hasLength(3));
+    });
+
+    test('an interrupted incremental sync leaves no gap', () async {
+      await syncHistory(client(), store, kinds: [HistoryKind.trade]);
+      expect(store.list(HistoryKind.trade), hasLength(120));
+      // 70 new orders: more than one page (50) between two syncs.
+      api.data['/api/v0/equity/history/orders']!.insertAll(0, [
+        for (var i = 70; i > 0; i--)
+          orderItem(
+            orderId: 7000 + i,
+            fillId: 8000 + i,
+            filledAt: '2029-06-01T00:00:00.000Z',
+          ),
+      ]);
+      // The incremental sync stores page 1, then page 2 fails.
+      api.intercept = (r) => r.url.queryParameters['cursor'] == '50'
+          ? http.Response('gone', 404)
+          : null;
+      await expectLater(
+        syncHistory(client(), store, kinds: [HistoryKind.trade]),
+        throwsA(isA<InvestException>()),
+      );
+      expect(store.list(HistoryKind.trade), hasLength(170));
+      expect(store.syncState(HistoryKind.trade).syncStartedAt, isNotNull);
+
+      // Page 1 is now fully known, but the next run must not stop there.
+      api.intercept = null;
+      final r = await syncHistory(client(), store, kinds: [HistoryKind.trade]);
+      expect(r[HistoryKind.trade]!.full, isTrue);
+      expect(r[HistoryKind.trade]!.outcomes[PutOutcome.added], 20);
+      expect(store.list(HistoryKind.trade), hasLength(190));
+      expect(store.syncState(HistoryKind.trade).syncStartedAt, isNull);
+
+      // Back to incremental once a sync finished.
+      final again = await syncHistory(
+        client(),
+        store,
+        kinds: [HistoryKind.trade],
+      );
+      expect(again[HistoryKind.trade]!.full, isFalse);
+      expect(again[HistoryKind.trade]!.pages, 1);
     });
 
     test('a changed API item updates its row', () async {
@@ -360,7 +403,7 @@ void main() {
     importCsv(s1, fixture('activity_statement.csv'), fileName: 'a.csv');
     s1.close();
     final s2 = InvestStore.open(path);
-    expect(s2.schemaVersion, 1);
+    expect(s2.schemaVersion, 2);
     expect(s2.list(HistoryKind.trade), hasLength(2));
     s2.close();
   });

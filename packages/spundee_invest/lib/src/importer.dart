@@ -80,7 +80,10 @@ HistoryRow? _map(HistoryKind kind, Map<String, Object?> item) => switch (kind) {
 /// walks all pages; later syncs stop after the first page whose items are
 /// all stored already, since the API returns the newest items first.
 /// Each page is stored in one transaction, so an interrupted sync keeps
-/// what it read and the next run continues with a full walk.
+/// what it read. A sync marks its start in the store before the first page
+/// and clears the mark when it finishes; when the next run finds the mark
+/// still set, it walks all pages, so the items of the pages that were never
+/// read are fetched (an early stop would miss them).
 Future<Map<HistoryKind, ImportCounts>> syncHistory(
   T212Client client,
   InvestStore store, {
@@ -90,7 +93,10 @@ Future<Map<HistoryKind, ImportCounts>> syncHistory(
   final result = <HistoryKind, ImportCounts>{};
   for (final kind in kinds) {
     final counts = result[kind] = ImportCounts();
-    counts.full = full || store.syncState(kind).lastFullSyncAt == null;
+    final state = store.syncState(kind);
+    counts.full =
+        full || state.lastFullSyncAt == null || state.syncStartedAt != null;
+    store.markSyncStarted(kind);
     var stoppedEarly = false;
     await for (final page in client.pages(_endpoints[kind]!)) {
       counts.pages++;

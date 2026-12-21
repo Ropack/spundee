@@ -359,15 +359,33 @@ class InvestStore {
 
   // ---- sync state ----
 
-  ({String? lastSyncAt, String? lastFullSyncAt}) syncState(HistoryKind kind) {
+  /// The sync state of [kind]. `syncStartedAt` is set while a sync runs
+  /// and left set when it did not finish.
+  ({String? lastSyncAt, String? lastFullSyncAt, String? syncStartedAt})
+  syncState(HistoryKind kind) {
     final r = _db.select(
-      'SELECT lastSyncAt, lastFullSyncAt FROM sync_state WHERE kind = ?',
+      'SELECT lastSyncAt, lastFullSyncAt, syncStartedAt FROM sync_state '
+      'WHERE kind = ?',
       [kind.name],
     );
-    if (r.isEmpty) return (lastSyncAt: null, lastFullSyncAt: null);
+    if (r.isEmpty) {
+      return (lastSyncAt: null, lastFullSyncAt: null, syncStartedAt: null);
+    }
     return (
       lastSyncAt: r.first['lastSyncAt'] as String?,
       lastFullSyncAt: r.first['lastFullSyncAt'] as String?,
+      syncStartedAt: r.first['syncStartedAt'] as String?,
+    );
+  }
+
+  /// Records that a sync of [kind] starts; [markSynced] clears it. Must be
+  /// stored before the first page, so that a sync that fails half way is
+  /// seen by the next run.
+  void markSyncStarted(HistoryKind kind) {
+    _db.execute(
+      'INSERT INTO sync_state (kind, syncStartedAt) VALUES (?, ?) '
+      'ON CONFLICT(kind) DO UPDATE SET syncStartedAt = excluded.syncStartedAt',
+      [kind.name, _now()],
     );
   }
 
@@ -377,7 +395,8 @@ class InvestStore {
       'INSERT INTO sync_state (kind, lastSyncAt, lastFullSyncAt) '
       'VALUES (?, ?, ?) ON CONFLICT(kind) DO UPDATE SET '
       'lastSyncAt = excluded.lastSyncAt, '
-      'lastFullSyncAt = COALESCE(excluded.lastFullSyncAt, lastFullSyncAt)',
+      'lastFullSyncAt = COALESCE(excluded.lastFullSyncAt, lastFullSyncAt), '
+      'syncStartedAt = NULL',
       [kind.name, now, full ? now : null],
     );
   }
@@ -525,6 +544,7 @@ class InvestStore {
           kind.name: {
             'lastSyncAt': syncState(kind).lastSyncAt,
             'lastFullSyncAt': syncState(kind).lastFullSyncAt,
+            'unfinished': syncState(kind).syncStartedAt != null,
           },
       },
       'csvImports': _db

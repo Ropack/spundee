@@ -154,4 +154,7 @@ CREATE TABLE csv_imports (
   skipped INTEGER NOT NULL
 );
 ''',
+  // v2: a sync that started and did not finish forces a full walk next
+  // time, so an interrupted incremental sync cannot leave a gap.
+  'ALTER TABLE sync_state ADD COLUMN syncStartedAt TEXT;',
 ];

@@ -49,10 +49,10 @@ Every call prints exactly one JSON line on stdout (`{"ok": true, ...}` or
 | `key status` | Whether a key is stored, and where. |
 | `key check` | Reads one item from each history endpoint; reports `ok` or the error code per scope. |
 | `key delete` | Forgets the key. |
-| `sync [--full]` | Pulls orders, dividends and cash transactions. The first sync of each kind (or `--full`) reads every page; later syncs stop after the first page that holds only stored items (the API returns the newest first). Reports per kind: `pages`, `items`, `added`, `matched` (joined with a CSV row), `updated`, `unchanged`, `notFilled` (orders without a fill), `unmapped` (kept raw; `problems` names the field), and the request statistics. |
+| `sync [--full]` | Pulls orders, dividends and cash transactions. The first sync of each kind (or `--full`) reads every page; later syncs stop after the first page that holds only stored items (the API returns the newest first). A sync that did not finish (error, crash) leaves a mark in `sync_state`, and the next sync of that kind reads every page again, so no items are skipped. A `nextPagePath` that repeats stops the sync with `unexpected_response`. Reports per kind: `pages`, `items`, `added`, `matched` (joined with a CSV row), `updated`, `unchanged`, `notFilled` (orders without a fill), `unmapped` (kept raw; `problems` names the field), and the request statistics. |
 | `import-csv <file> [--dry-run]` | Imports an activity statement CSV. Reports per kind `added`, `matched` (joined with an API row) and `already` (imported before), `skippedActions` (by action text), the header `columns` and the `unusedColumns`. `--dry-run` keeps nothing. |
 | `list trades\|dividends\|transactions` | Rows, oldest first. Filters: `--year YYYY` (UTC calendar year), `--isin`, `--side BUY\|SELL` (trades), `--type` (dividends, transactions), `--limit`. Each row has `source`: `api`, `csv` or `api+csv`; trades have their `charges`. |
-| `status` | Counts per kind, source, side and type; raw item counts; last sync per kind; CSV import count; `apiFieldNames`: the field names seen in raw API items (names only, never values). |
+| `status` | Counts per kind, source, side and type; raw item counts; last sync per kind and whether the last one did not finish (`unfinished`); CSV import count; `apiFieldNames`: the field names seen in raw API items (names only, never values). |
 
 Error codes: `usage`, `no_terminal`, `key_empty`, `no_key`, `unauthorized` (401), `scope_missing`
 (403), `rate_limited`, `http_error`, `network_error`, `unexpected_response`, `csv_invalid`,
@@ -84,7 +84,8 @@ Plain SQL, `TEXT` and `INTEGER` columns only, schema version in `PRAGMA user_ver
   `dividends`, `cash_transactions`: normalised rows. Bookkeeping columns: `id`, `matchKey`,
   `apiKey` (fill id or `reference`), `csvKey`, `csvId` (the CSV `ID` cell), `createdAt`,
   `updatedAt`.
-- `sync_state` (last and last full sync per kind), `csv_imports` (counts per imported file).
+- `sync_state` (last and last full sync per kind; `syncStartedAt` is set while a sync runs and
+  left set when it did not finish), `csv_imports` (counts per imported file).
 
 Values:
 
@@ -110,10 +111,21 @@ They are matched in this order:
    - cash transaction: type, amount without sign, time to the second.
 
 Re-importing a CSV row is recognised by its `csvKey` (action plus ID, or, without an ID, action,
-time, ISIN, shares and total); a re-synced API item by its id. The id correspondence in step 1
-and the CSV time zone are assumptions from public descriptions of the export; the owner checks
-them on a real export with `import-csv --dry-run` after a sync: CSV rows that describe synced
-events should all count as `matched`.
+time, ISIN, shares and total); a re-synced API item by its id. A CSV row without an ID is
+therefore matched by its content: two truly identical ID-less rows in one export (same action,
+time, ISIN, shares and total) collapse into one row. This is rare and accepted.
+
+**Not yet checked on a real export.** The CSV layout, the id correspondence in step 1 and the
+CSV time zone are assumptions from public descriptions of the export; the parser is tested on
+made-up fixtures only. The owner skipped the real-export check in TREK-103 (2026-12-18). To run
+it later, sync first, then:
+
+```powershell
+tool\invest.cmd import-csv <path to the export> --dry-run
+```
+
+CSV rows that describe synced events should all count as `matched`, and `unusedColumns` shows
+columns the parser does not know. Report only these counts and column names, never values.
 
 CSV actions mapped: `Market|Limit|Stop|Stop limit buy|sell` (trades), `Dividend (<type>)`,
 `Deposit`, `Withdrawal`, `Interest on cash`, `Lending interest`, `Card debit`, `Card credit`,
