@@ -204,10 +204,18 @@ class MemoryRecordStore implements RecordStore {
       walletName: () => entry.walletName,
       paymentSourceId: () => entry.paymentSourceId,
       jointOverride: () => entry.jointOverride,
+      originalCurrency: () => entry.originalCurrency,
+      originalAmount: () => entry.originalAmount,
+      exchangeRate: () => entry.exchangeRate,
+      paidAmount: () => entry.paidAmount,
+      settlementSourceId: () => entry.settlementSourceId,
     );
     validateEntry(merged);
     if (merged.paymentSourceId != stored.paymentSourceId) {
       _checkSourceRef(merged.paymentSourceId);
+    }
+    if (merged.settlementSourceId != stored.settlementSourceId) {
+      _checkSourceRef(merged.settlementSourceId);
     }
     _checkTransaction(merged, _entries.values);
     _entries[merged.id] = merged;

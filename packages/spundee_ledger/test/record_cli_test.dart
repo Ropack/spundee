@@ -16,6 +16,7 @@ String _id(int n) =>
 final _card = _id(1);
 final _joint = _id(2);
 final _retired = _id(3);
+final _app = _id(4);
 
 PaymentSource _source(
   String id,
@@ -75,6 +76,16 @@ Future<Harness> _seeded({AttachmentFiles? attachments}) async {
   await s.addPaymentSource(_source(_joint, 'test-joint', joint: true));
   await s.addPaymentSource(
     _source(_retired, 'old-card', retiredAt: _t0.add(const Duration(days: 1))),
+  );
+  await s.addPaymentSource(
+    PaymentSource(
+      id: _app,
+      createdAt: _t0,
+      updatedAt: _t0,
+      nickname: 'test-app',
+      kind: PaymentSourceKind.other,
+      joint: false,
+    ),
   );
   await s.addEntries([
     _entry(1, source: _card, payee: 'Example Shop'),
@@ -509,6 +520,204 @@ void main() {
       ]);
       expect(code, 1);
       expect(errorOf(out)['code'], 'invalid_input');
+    });
+
+    group('foreign currency and shared-expense fields', () {
+      Future<(int, Map<String, Object?>)> update(
+        Harness h,
+        List<String> extra, {
+        int n = 1,
+      }) => h.run(['record', 'update', '--id', _id(100 + n), ...extra]);
+
+      test('sets and clears the original currency together', () async {
+        final h = await _seeded();
+        var (code, out) = await update(h, [
+          '--original-currency',
+          'eur',
+          '--original-amount',
+          '10,50',
+          '--exchange-rate',
+          '25,1',
+        ]);
+        expect(code, 0, reason: h.lines.last);
+        var stored = (await h.records.entry(_id(101)))!;
+        expect(stored.originalCurrency, 'EUR');
+        expect(stored.originalAmount, -1050);
+        expect(stored.exchangeRate, '25.1');
+        expect((out['before']! as Map).containsKey('original'), isFalse);
+        expect(
+          ((out['record']! as Map)['original']! as Map)['currency'],
+          'EUR',
+        );
+        // Income keeps a positive sign.
+        (code, out) = await update(h, [
+          '--original-currency',
+          'USD',
+          '--original-amount',
+          '2',
+          '--exchange-rate',
+          '24',
+        ], n: 5);
+        expect(code, 0, reason: h.lines.last);
+        expect((await h.records.entry(_id(105)))!.originalAmount, 200);
+        (code, out) = await update(h, ['--no-original']);
+        expect(code, 0, reason: h.lines.last);
+        stored = (await h.records.entry(_id(101)))!;
+        expect(stored.originalCurrency, isNull);
+        expect(stored.originalAmount, isNull);
+        expect(stored.exchangeRate, isNull);
+      });
+
+      test('uses the minor digits of the original currency', () async {
+        final h = await _seeded();
+        final (code, _) = await update(h, [
+          '--original-currency',
+          'JPY',
+          '--original-amount',
+          '1200',
+          '--exchange-rate',
+          '0.17',
+        ]);
+        expect(code, 0, reason: h.lines.last);
+        expect((await h.records.entry(_id(101)))!.originalAmount, -1200);
+      });
+
+      test('sets and clears paid amount with settlement source', () async {
+        final h = await _seeded();
+        var (code, out) = await update(h, [
+          '--paid-amount',
+          '200',
+          '--settlement-source',
+          'test-app',
+        ]);
+        expect(code, 0, reason: h.lines.last);
+        var stored = (await h.records.entry(_id(101)))!;
+        expect(stored.paidAmount, -20000);
+        expect(stored.settlementSourceId, _app);
+        expect(
+          ((out['record']! as Map)['settlementSource']! as Map)['nickname'],
+          'test-app',
+        );
+        (code, out) = await update(h, ['--no-paid']);
+        expect(code, 0, reason: h.lines.last);
+        stored = (await h.records.entry(_id(101)))!;
+        expect(stored.paidAmount, isNull);
+        expect(stored.settlementSourceId, isNull);
+      });
+
+      test('--dry-run changes nothing', () async {
+        final h = await _seeded();
+        final (code, out) = await update(h, [
+          '--paid-amount',
+          '200',
+          '--settlement-source',
+          'test-app',
+          '--dry-run',
+        ]);
+        expect(code, 0, reason: h.lines.last);
+        expect(out['dryRun'], isTrue);
+        expect((out['record']! as Map)['paidAmount'], isNotNull);
+        expect((await h.records.entry(_id(101)))!.paidAmount, isNull);
+      });
+
+      test('applies the create rules', () async {
+        final h = await _seeded();
+        Future<void> fails(
+          List<String> extra,
+          String errorCode, {
+          int n = 1,
+          int exit = 1,
+        }) async {
+          final (code, out) = await update(h, extra, n: n);
+          expect(code, exit, reason: '$extra');
+          expect(errorOf(out)['code'], errorCode, reason: '$extra');
+        }
+
+        await fails(['--original-currency', 'EUR'], 'missing_field');
+        await fails([
+          '--original-currency',
+          'EUR',
+          '--original-amount',
+          '1',
+        ], 'missing_field');
+        await fails(['--paid-amount', '200'], 'missing_field');
+        await fails(['--settlement-source', 'test-app'], 'missing_field');
+        await fails([
+          '--original-currency',
+          'EU',
+          '--original-amount',
+          '1',
+          '--exchange-rate',
+          '2',
+        ], 'invalid_input');
+        await fails([
+          '--original-currency',
+          'EUR',
+          '--original-amount',
+          '-1',
+          '--exchange-rate',
+          '2',
+        ], 'invalid_amount');
+        await fails([
+          '--original-currency',
+          'EUR',
+          '--original-amount',
+          '1',
+          '--exchange-rate',
+          '0',
+        ], 'invalid_record');
+        // Same as the wallet currency.
+        await fails([
+          '--original-currency',
+          'CZK',
+          '--original-amount',
+          '1',
+          '--exchange-rate',
+          '2',
+        ], 'invalid_record');
+        await fails([
+          '--paid-amount',
+          '200',
+          '--settlement-source',
+          'test-card',
+        ], 'invalid_settlement_source');
+        await fails([
+          '--paid-amount',
+          '200',
+          '--settlement-source',
+          'nope',
+        ], 'unknown_payment_source');
+        // Not larger than the amount (123,45).
+        await fails([
+          '--paid-amount',
+          '100',
+          '--settlement-source',
+          'test-app',
+        ], 'invalid_record');
+        // Income has no paid amount.
+        await fails(
+          ['--paid-amount', '700', '--settlement-source', 'test-app'],
+          'invalid_input',
+          n: 5,
+        );
+        await fails(
+          ['--no-original', '--original-currency', 'EUR'],
+          'usage',
+          exit: 2,
+        );
+        await fails(['--no-paid', '--paid-amount', '1'], 'usage', exit: 2);
+        // Settlement source must differ from the payment source.
+        await update(h, ['--source', 'test-app']);
+        await fails([
+          '--paid-amount',
+          '200',
+          '--settlement-source',
+          'test-app',
+        ], 'invalid_record');
+        final stored = (await h.records.entry(_id(101)))!;
+        expect(stored.originalCurrency, isNull);
+        expect(stored.paidAmount, isNull);
+      });
     });
 
     test('refuses a deleted record', () async {
