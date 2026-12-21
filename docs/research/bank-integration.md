@@ -12,7 +12,7 @@
 
 | Account | Best automatic source | Fallback | Confidence |
 |---|---|---|---|
-| Trading 212 card | Android notification listener on the Trading 212 app (if it notifies card payments) | Trading 212 API `history/transactions` (amount and date only, if card payments appear as `WITHDRAW` — unverified); otherwise manual/voice/receipt | Low until verified |
+| Trading 212 card | Android notification listener on the Trading 212 app (if it notifies card payments) | Trading 212 API `history/transactions` (amount, currency and time only: card payments appear as plain `WITHDRAW` rows without merchant, checked 2026-12-18, see section 1); otherwise manual/voice/receipt | Low until verified |
 | Trading 212 cash / interest | Trading 212 Public API (`history/transactions`, CSV export) | CSV export from the app | High |
 | Partners Banka | PSD2 account information via Enable Banking in restricted (own-accounts) mode, if Enable Banking covers Partners and accepts a Czech-resident user | Android notification listener on the Partners app; then transaction-history download | Medium, two blockers unverified |
 | Air Bank, KB, Revolut (later) | Same PSD2 aggregator path (KB is confirmed on Enable Banking) | Notification listener per app | Medium |
@@ -52,7 +52,8 @@ What it is: the official REST API of Trading 212, in beta.
   The cardholder agreement says every card payment is "a Payment Instruction to Trading 212 for a
   Trading 212 Card Withdrawal"
   ([Paynetics cardholder agreement](https://www.trading212.com/legal-documentation/cy/invest/Paynetics-Cardholder-Agreement_EN.pdf)),
-  so card payments *might* appear as `WITHDRAW` rows without merchant — **unverified**.
+  so card payments *might* appear as `WITHDRAW` rows without merchant. Checked on the owner's
+  account in TREK-103: they do (see *Card payments in the Trading 212 API* below).
 - **CSV export**: `POST /api/v0/equity/history/exports` generates a CSV with dividends, interest,
   orders and transactions
   ([request report](https://docs.trading212.com/api/historical-events/requestreport.md)).
@@ -68,6 +69,33 @@ What it is: the official REST API of Trading 212, in beta.
 - **Server needed**: no. The app can call the API directly (on web, CORS is unknown — **unverified**).
 - **Verdict**: good for cash deposits, withdrawals and interest (useful for transfers and the
   investments epic EPIC-11). Not a usable card feed: no merchant, and card rows are not confirmed.
+
+#### Card payments in the Trading 212 API (TREK-103)
+
+Checked with the read-only import CLI (`packages/spundee_invest`, ADR-0020).
+
+- **Docs (2026-12-11)**: `GET /api/v0/equity/history/transactions` still lists only the types
+  `WITHDRAW`, `DEPOSIT`, `FEE`, `TRANSFER`, `INTEREST_ON_FREE_CASH` and `LENDING_INTEREST`, with
+  the fields `amount`, `currency`, `dateTime`, `reference` and `type`. Card payments are not
+  documented there.
+- **Checked on a real account (2026-12-18, confirmed against the app 2026-12-21)**: the
+  endpoint returns no card type and **no merchant, category or card field**; every item has
+  exactly the fields `amount`, `currency`, `dateTime`, `reference` and `type`. Card payments
+  appear as plain `WITHDRAW` rows with the same amount as in the app. `dateTime` is the
+  **booking time, not the payment time**: up to about a day after the payment date the app
+  shows. Matching card payments to other entries (notifications, receipts) must therefore use
+  the amount plus a window of about two days, not the exact date.
+- **Consequence for a later Spendee import (TREK-60)**: the API gives the amount, currency,
+  time and a stable `reference` for each card payment, enough to deduplicate and to match
+  notification or receipt entries, but **no merchant**. Card payments cannot be told apart from
+  real bank withdrawals by type; that needs a rule (for example a list of the owner's bank
+  withdrawal amounts or references) or the CSV export, which has merchant columns. Nothing of
+  this is built yet.
+- **Activity statement CSV**: public descriptions of the export show card rows
+  (`Card debit`, `Card credit`, `Spending cashback`) with `Merchant name` and
+  `Merchant category` columns. The CLI imports them as cash transactions of type `CARD_DEBIT`,
+  `CARD_CREDIT` and `SPENDING_CASHBACK` (merchant only in the raw row). To be confirmed on the
+  owner's real export.
 
 ### 2. PSD2 account information (direct bank API)
 
@@ -221,7 +249,9 @@ notification listener works for any of them as a fallback. GoCardless is no long
 2. Does the Partners Banka app send a push notification for card payments and incoming
    transfers? What is the exact text?
 3. In Trading 212, create a read-only API key with `history:transactions` scope: do card
-   payments appear as `WITHDRAW` rows?
+   payments appear as `WITHDRAW` rows? **Answered (TREK-103, 2026-12-18, confirmed against the
+   app 2026-12-21): yes, as plain `WITHDRAW` rows without merchant, timed at booking (0 to 1 day
+   after the payment).**
 4. Partners Banka: what format is the transaction-history download (PDF, CSV, other)?
 5. Is a sideloaded APK acceptable for the owner's phone (notification access is then a manual
    "allow restricted settings" step), or must the app go through the Play Store?

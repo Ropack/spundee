@@ -42,10 +42,11 @@ flutter run -d chrome
 flutter run -d emulator-5554  # Android emulator (start via `flutter emulators --launch <id>`)
 dart run build_runner build --delete-conflicting-outputs   # after changing codegen sources
 cd packages/spundee_ledger; dart test                       # tests of the pure-Dart ledger package
+cd packages/spundee_invest; dart test                       # tests of the Trading 212 import package
 ```
 
 Definition of done for any change: `dart format --set-exit-if-changed .`, `flutter analyze` (no issues)
-and `flutter test` all pass (plus `dart test` in `packages/spundee_ledger` when it changed).
+and `flutter test` all pass (plus `dart test` in each changed package under `packages/`).
 
 ## Environment notes (Windows dev machine)
 
