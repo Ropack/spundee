@@ -33,3 +33,21 @@ jobs:
         run: dart test
         working-directory: packages/spundee_invest
       - run: flutter build web --release
+
+  server:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: server/global.json
+      - run: dotnet tool restore
+      - run: dotnet restore
+      - run: dotnet format --verify-no-changes --no-restore
+      - run: dotnet build --no-restore
+      - run: dotnet test --no-build
+      - name: OpenAPI document is up to date
+        run: git diff --exit-code -- openapi/

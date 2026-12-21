@@ -280,7 +280,7 @@ compared, with the same server code; the owner chose A and can switch to B later
 | Conflicts | None | Takes the one VPN slot on Android and iOS |
 
 **Chosen: A (fully public)**, by the owner on 2026-12-21, because they do not want a VPN app on
-the phones. This session had recommended B: it keeps the financial data and every write path off
+the phones. This record had recommended B: it keeps the financial data and every write path off
 the internet for the price of one app on each phone. A is acceptable because the server is built
 for it anyway (OAuth on every data endpoint, the rules below). **B stays the documented
 alternative**: switching to it later is configuration (a second listener port and tunnel
