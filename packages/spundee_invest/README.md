@@ -57,8 +57,8 @@ Every call prints exactly one JSON line on stdout (`{"ok": true, ...}` or
 | `sync [--full]` | Pulls orders, dividends and cash transactions. The first sync of each kind (or `--full`) reads every page; later syncs stop after the first page that holds only stored items (the API returns the newest first). A sync that did not finish (error, crash) leaves a mark in `sync_state`, and the next sync of that kind reads every page again, so no items are skipped. A `nextPagePath` that repeats stops the sync with `unexpected_response`. Reports per kind: `pages`, `items`, `added`, `matched` (joined with a CSV row), `updated`, `unchanged`, `notFilled` (orders without a fill), `unmapped` (kept raw; `problems` names the field), and the request statistics. |
 | `import-csv <file> [--dry-run]` | Imports an activity statement CSV. Reports per kind `added`, `matched` (joined with an API row) and `already` (imported before), `skippedActions` (by action text), the header `columns` and the `unusedColumns`. `--dry-run` keeps nothing. |
 | `list trades\|dividends\|transactions` | Rows, oldest first. Filters: `--year YYYY` (UTC calendar year), `--isin`, `--side BUY\|SELL` (trades), `--type` (dividends, transactions), `--limit`. Each row has `source`: `api`, `csv` or `api+csv`; trades have their `charges`. |
-| `gains --year YYYY` | Realised gains of the sales whose trade day (Europe/Prague) is in the year; see *Gains report*. Prints counts, warning codes and file paths only. |
-| `positions-check [--details]` | Matches all history and compares the open lots per ISIN with the current Trading 212 positions (`GET /equity/positions`, needs the `portfolio` scope). Prints `isins`, `match`, `nearMatch` (within 0.000001), `mismatch`, `onlyInOpenLots`, `onlyInPositions`; `--details` writes the per-ISIN differences to `<home>\invest\reports\positions-check.csv`. |
+| `gains --year YYYY` | Realised gains of the sales whose trade day (Europe/Prague) is in the year; only fills up to 31 December of the year are matched, so later trades never block it; see *Gains report*. Prints counts, warning codes and file paths only. |
+| `positions-check [--details]` | Matches all history by quantity (no exchange rates needed) and compares the open lots per ISIN with the current Trading 212 positions (`GET /equity/positions`, needs the `portfolio` scope). Prints `isins`, `match`, `nearMatch` (within 0.000001), `mismatch`, `onlyInOpenLots`, `onlyInPositions`; `--details` writes the per-ISIN differences to `<home>\invest\reports\positions-check.csv`. |
 | `status` | Counts per kind, source, side and type; raw item counts; last sync per kind and whether the last one did not finish (`unfinished`); CSV import count; `apiFieldNames`: the field names seen in raw API items (names only, never values). |
 
 Error codes: `usage`, `no_terminal`, `key_empty`, `no_key`, `unauthorized` (401), `scope_missing`
@@ -66,7 +66,7 @@ Error codes: `usage`, `no_terminal`, `key_empty`, `no_key`, `unauthorized` (401)
 `file_not_found`, `file_read_failed`, `key_store_corrupt`, `key_store_unreadable`,
 `key_store_write_failed`, `unsupported_platform`, `store_open_failed`, `schema_too_new`,
 `rate_missing`, `unmatched_sale`, `split_mismatch`, `unsupported_fill_type`, `missing_price`,
-`internal`.
+`missing_charge_currency`, `internal`.
 
 ## Location
 

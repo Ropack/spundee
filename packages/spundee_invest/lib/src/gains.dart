@@ -142,11 +142,14 @@ class Fill {
       charges: [
         for (final c in (row['charges'] as List? ?? const []))
           if (c is Map)
-            FillCharge(
-              '${c['name']}',
-              (c['currency'] as String?) ?? accountCurrency ?? 'CZK',
-              Dec.parse('${c['amount']}'),
-            ),
+            FillCharge('${c['name']}', switch (c['currency']) {
+              final String currency => currency,
+              _ => throw InvestException(
+                'missing_charge_currency',
+                'Fill ${row['id']} has a charge "${c['name']}" without a '
+                    'currency; it is not guessed.',
+              ),
+            }, Dec.parse('${c['amount']}')),
       ],
     );
   }
@@ -404,14 +407,19 @@ class _Lot {
   Dec remaining;
 }
 
-/// The weighted average cost pool of one ISIN, per method.
+/// The weighted average cost pool of one ISIN, per method. Buys are
+/// converted to CZK only when a sale needs the pool, so an open buy never
+/// needs an exchange rate.
 class _AveragePool {
   Dec quantity = Dec.zero;
   final cost = {for (final m in ConversionMethod.values) m: Dec.zero};
+  final pending = <({String currency, Dec amount, Day day})>[];
 }
 
 /// Matches every sale to buy lots, FIFO per ISIN, over [fills] (the whole
-/// history, any order). Throws `unmatched_sale` when a sale has no open
+/// history up to the end of the report year, any order). Exchange rates are
+/// needed only for sales and the lots they close: a buy that is still open
+/// is never converted. Throws `unmatched_sale` when a sale has no open
 /// lot left (incomplete history: zero cost is never assumed),
 /// `split_mismatch` when a split does not fit the open position,
 /// `unsupported_fill_type` for fill types other than `TRADE` and
@@ -420,17 +428,31 @@ LotMatching matchLots(
   Iterable<Fill> fills,
   CnbRates rates, {
   GainsSettings settings = const GainsSettings(),
-}) {
+}) => _matchLots(fills, rates, settings);
+
+/// Matches like [matchLots] but converts nothing to CZK, so it needs no
+/// exchange rate: every CZK value in the result is zero. Use it for the open
+/// quantities only (the positions check).
+LotMatching matchQuantities(Iterable<Fill> fills) =>
+    _matchLots(fills, null, const GainsSettings());
+
+LotMatching _matchLots(
+  Iterable<Fill> fills,
+  CnbRates? rates,
+  GainsSettings settings,
+) {
   final ordered = fills.toList()
     ..sort((a, b) {
       final t = a.filledAt.compareTo(b.filledAt);
       return t != 0 ? t : a.id.compareTo(b.id);
     });
 
-  Map<ConversionMethod, Dec> ratesFor(String currency, Day day) => {
-    ConversionMethod.daily: rates.daily(currency, day),
-    ConversionMethod.uniform: rates.uniform(currency, day.year).rate,
-  };
+  Map<ConversionMethod, Dec> ratesFor(String currency, Day day) => rates == null
+      ? {for (final m in ConversionMethod.values) m: Dec.zero}
+      : {
+          ConversionMethod.daily: rates.daily(currency, day),
+          ConversionMethod.uniform: rates.uniform(currency, day.year).rate,
+        };
 
   Converted convert(String currency, Dec amount, Day day) {
     final r = ratesFor(currency, day);
@@ -501,15 +523,17 @@ LotMatching matchLots(
       lots.putIfAbsent(fill.isin, () => []).add(lot);
       final pool = averages.putIfAbsent(fill.isin, _AveragePool.new);
       pool.quantity += fill.quantity;
-      for (final m in ConversionMethod.values) {
-        pool.cost[m] =
-            pool.cost[m]! +
-            convert(currency, price * fill.quantity, day).of(m) +
-            sumDec(
-              lot.fees
-                  .where((f) => settings.includes(f.treatment))
-                  .map((f) => convert(f.currency, f.pool.amount, day).of(m)),
-            );
+      pool.pending.add((
+        currency: currency,
+        amount: price * fill.quantity,
+        day: day,
+      ));
+      for (final f in lot.fees.where((f) => settings.includes(f.treatment))) {
+        pool.pending.add((
+          currency: f.currency,
+          amount: f.pool.amount,
+          day: day,
+        ));
       }
       continue;
     }
@@ -582,6 +606,13 @@ LotMatching matchLots(
 
     // Average cost comparison.
     final pool = averages[fill.isin]!;
+    for (final p in pool.pending) {
+      final c = convert(p.currency, p.amount, p.day);
+      for (final m in ConversionMethod.values) {
+        pool.cost[m] = pool.cost[m]! + c.of(m);
+      }
+    }
+    pool.pending.clear();
     final averageGain = <ConversionMethod, Dec>{};
     final closesPool = fill.quantity == pool.quantity;
     for (final m in ConversionMethod.values) {

@@ -303,17 +303,24 @@ class InvestCli {
 
   // ---- gains ----
 
+  List<Fill> _fills(InvestStore store) => [
+    for (final row in store.list(HistoryKind.trade)) Fill.fromRow(row),
+  ];
+
+  /// Matches the fills up to 31 December of [year]: later fills cannot change
+  /// that year's results, and their exchange rates may not be published yet.
   Future<(LotMatching, CnbRates)> _match(
     InvestStore store,
-    GainsSettings settings, {
-    int? untilYear,
-  }) async {
+    GainsSettings settings,
+    int year,
+  ) async {
     final fills = [
-      for (final row in store.list(HistoryKind.trade)) Fill.fromRow(row),
+      for (final f in _fills(store))
+        if (f.tradeDay.year <= year) f,
     ];
     final years = <int>{
       for (final f in fills) ...[f.tradeDay.year, f.tradeDay.year - 1],
-      ?untilYear,
+      year,
     };
     final loader =
         rateLoader?.call() ??
@@ -353,11 +360,7 @@ class InvestCli {
       ),
       borderlineDays: integer('--borderline-days', 0, 30) ?? 3,
     );
-    final (matching, rates) = await _match(
-      openStore(),
-      settings,
-      untilYear: year,
-    );
+    final (matching, rates) = await _match(openStore(), settings, year);
     final report = GainsReport(
       year: year,
       matching: matching,
@@ -398,8 +401,8 @@ class InvestCli {
       }
       positions[isin] = (positions[isin] ?? Dec.zero) + Dec.from(quantity);
     }
-    final (matching, _) = await _match(openStore(), const GainsSettings());
-    final open = matching.openQuantities;
+    // Quantities only: no exchange rate is needed.
+    final open = matchQuantities(_fills(openStore())).openQuantities;
     final isins = {...positions.keys, ...open.keys};
     var match = 0;
     var nearMatch = 0;

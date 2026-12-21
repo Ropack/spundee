@@ -41,17 +41,22 @@ class GainsReport {
     for (final m in ConversionMethod.values) m: YearTotals(year, m, sales),
   };
 
-  /// Uniform rates the report uses: the sale year's and every purchase
-  /// year's, per currency.
+  /// Uniform rates the report uses: the sale year's (sale price and sale
+  /// fees) and every purchase year's (cost and purchase fees), per currency.
   late final List<UniformRate> uniformRates = () {
     final keys = <(String, int)>{};
     for (final s in sales) {
       keys.add((s.fill.instrumentCurrency!, s.tradeDay.year));
       for (final l in s.lots) {
         keys.add((l.cost.currency, l.buyTradeDay.year));
-        for (final f in [...l.buyFees, ...l.saleFees]) {
+        for (final f in l.buyFees) {
           if (f.value.currency != 'CZK') {
             keys.add((f.value.currency, l.buyTradeDay.year));
+          }
+        }
+        for (final f in l.saleFees) {
+          if (f.value.currency != 'CZK') {
+            keys.add((f.value.currency, s.tradeDay.year));
           }
         }
       }

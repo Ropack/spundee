@@ -16,10 +16,14 @@ void main() {
   late InvestStore store;
   late List<String> lines;
   late Map<String, String> written;
+  // The newest ČNB fixing the fake API knows, and the clock.
+  late Day? cnbUntil;
+  late DateTime now;
+  late List<Map<String, Object?>> baseOrders;
 
   final cnb = MockClient((request) async {
     final year = int.parse(request.url.queryParameters['year']!);
-    return http.Response(jsonEncode(yearResponse(year)), 200);
+    return http.Response(jsonEncode(yearResponse(year, until: cnbUntil)), 200);
   });
 
   InvestCli cli() => InvestCli(
@@ -32,14 +36,11 @@ void main() {
     ),
     out: lines.add,
     buildClient: (http, c) => T212Client(http, c, sleep: (_) async {}),
-    rateLoader: () => CnbRateLoader(
-      httpClient: cnb,
-      directory: null,
-      clock: () => DateTime.utc(2031, 6, 1),
-    ),
+    rateLoader: () =>
+        CnbRateLoader(httpClient: cnb, directory: null, clock: () => now),
     reportsDirectory: 'R:/reports',
     writeFile: (path, content) => written[path] = content,
-    clock: () => DateTime.utc(2031, 6, 1),
+    clock: () => now,
   );
 
   Future<Map<String, Object?>> run(List<String> args) async {
@@ -49,9 +50,23 @@ void main() {
     return jsonDecode(lines.single) as Map<String, Object?>;
   }
 
+  /// Replaces the history with [extra] orders (newest first) followed by
+  /// the standard three.
+  Future<void> load(List<Map<String, Object?>> extra) async {
+    api = FakeT212(orders: [...extra, ...baseOrders]);
+    store.close();
+    store = InvestStore.memory();
+    await syncHistory(
+      T212Client(api.client, (await credentials.read())!, sleep: (_) async {}),
+      store,
+    );
+  }
+
   setUp(() async {
+    cnbUntil = null;
+    now = DateTime.utc(2031, 6, 1);
     api = FakeT212(
-      orders: [
+      orders: baseOrders = [
         orderItem(
           orderId: 3,
           fillId: 3,
@@ -162,5 +177,47 @@ void main() {
     api.positions = [];
     final again = await run(['key', 'check']);
     expect((again['scopes']! as Map)['portfolio'], 'ok');
+  });
+
+  test(
+    'gains for last year runs in January before the month-end fixing',
+    () async {
+      await load([
+        orderItem(
+          orderId: 4,
+          fillId: 4,
+          quantity: 1,
+          price: 500,
+          filledAt: '2031-01-08T14:00:00.000Z',
+        ),
+      ]);
+      cnbUntil = Day(2031, 1, 10);
+      now = DateTime.utc(2031, 1, 12, 9);
+      final r = await run(['gains', '--year', '2030']);
+      expect(r['ok'], isTrue, reason: lines.single);
+      expect((r['counts']! as Map)['sales'], 1);
+    },
+  );
+
+  test('positions-check runs on a trade day before the ČNB fixing', () async {
+    await load([
+      orderItem(
+        orderId: 4,
+        fillId: 4,
+        side: 'SELL',
+        quantity: 0.5,
+        price: 500,
+        filledAt: '2031-06-02T08:00:00.000Z',
+      ),
+    ]);
+    cnbUntil = Day(2031, 5, 30);
+    now = DateTime.utc(2031, 6, 2, 9);
+    api.positions = [];
+    final r = await run(['positions-check']);
+    expect(r['ok'], isTrue, reason: lines.single);
+    expect(r['isins'], 0);
+    // The same day's gains report cannot convert that sale yet.
+    final g = await run(['gains', '--year', '2031']);
+    expect((g['error']! as Map)['code'], 'rate_missing');
   });
 }

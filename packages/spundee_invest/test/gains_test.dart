@@ -619,4 +619,107 @@ void main() {
       expect(report.counts['sales'], 1);
     });
   });
+
+  group('rates only where needed (review CMT-299)', () {
+    // USD fixings of 2030 and 2031 until Friday 2031-01-10 only.
+    final early = rates(
+      years: {2030, 2031},
+      currencies: ['USD', 'EUR'],
+      rate: (c, day) => '20',
+      until: Day(2031, 1, 10),
+    );
+    Fill buyAt(String at) => fill('BUY', '1', '100', at);
+    Fill sellAt(String at) => fill('SELL', '1', '150', at);
+
+    test('a new-year buy without a month-end fixing stays unconverted', () {
+      final m = matchLots([
+        buyAt('2030-03-04T15:00:00Z'),
+        sellAt('2030-09-04T15:00:00Z'),
+        buyAt('2031-01-08T15:00:00Z'),
+      ], early);
+      expect(m.sales, hasLength(1));
+      expect(m.sales.single.gainCzk(uniform).toString(), '1000');
+      expect(m.openQuantities.values.single.toString(), '1');
+    });
+
+    test('an open buy on a day without a fixing yet needs no rate', () {
+      final m = matchLots([
+        buyAt('2030-03-04T15:00:00Z'),
+        buyAt('2031-01-13T09:00:00Z'),
+      ], early);
+      expect(m.openLots, hasLength(2));
+    });
+
+    test('a sale on a day without a fixing yet stops with rate_missing', () {
+      expect(
+        () => matchLots([
+          buyAt('2030-03-04T15:00:00Z'),
+          sellAt('2031-01-13T09:00:00Z'),
+        ], early),
+        throwsA(
+          isA<InvestException>().having((e) => e.code, 'code', 'rate_missing'),
+        ),
+      );
+    });
+
+    test('quantities only: no rates at all, CZK values zero', () {
+      final m = matchQuantities([
+        buyAt('2040-03-04T15:00:00Z'),
+        buyAt('2040-03-05T15:00:00Z'),
+        fill('SELL', '1.5', '150', '2040-03-06T15:00:00Z'),
+      ]);
+      expect(m.openQuantities.values.single.toString(), '0.5');
+      expect(m.sales.single.gainCzk(daily).isZero, isTrue);
+    });
+
+    test('the uniform-rate list puts a sale fee under the sale year', () {
+      final m = matchLots([
+        buyAt('2030-03-04T15:00:00Z'),
+        fill(
+          'SELL',
+          '1',
+          '150',
+          '2031-01-08T15:00:00Z',
+          charges: [FillCharge('CURRENCY_CONVERSION_FEE', 'EUR', d('0.2'))],
+        ),
+      ], standardRates);
+      final report = GainsReport(
+        year: 2031,
+        matching: m,
+        rates: standardRates,
+        settings: const GainsSettings(),
+        generatedAt: DateTime.utc(2032, 1, 1),
+      );
+      final keys = {
+        for (final r in report.uniformRates) '${r.currency} ${r.year}',
+      };
+      expect(keys, {'USD 2030', 'USD 2031', 'EUR 2031'});
+    });
+
+    test('a charge without a currency is not guessed', () {
+      expect(
+        () => Fill.fromRow({
+          'id': 1,
+          'side': 'BUY',
+          'fillType': 'TRADE',
+          'isin': 'XS0000000001',
+          'quantity': '1',
+          'price': '100',
+          'instrumentCurrency': 'USD',
+          'accountCurrency': 'CZK',
+          'filledAt': '2030-03-04T15:00:00Z',
+          'charges': [
+            {'name': 'CURRENCY_CONVERSION_FEE', 'amount': '-1'},
+          ],
+        }),
+        throwsA(
+          isA<InvestException>().having(
+            (e) => e.code,
+            'code',
+            'missing_charge_currency',
+          ),
+        ),
+      );
+    });
+  });
 }

@@ -119,7 +119,14 @@ are below. Implementation options:
   acquisition day (§ 4 odst. 1 písm. u)), the last lot taking the remainder. The engine stops
   with an error, and never assumes zero cost, on a sale with no open lot left
   (`unmatched_sale`), a split that does not fit (`split_mismatch`), any other fill type
-  (`unsupported_fill_type`) or a fill without a price (`missing_price`).
+  (`unsupported_fill_type`), a fill without a price (`missing_price`) or a charge without a
+  currency (`missing_charge_currency`; it is not guessed).
+- **Which fills, which rates**: `gains --year Y` matches only the fills whose trade day is on or
+  before 31 December of Y; later fills cannot change that year's FIFO results, and their rates
+  (for example the new year's month-end rate in January) may not be published yet. Only sales
+  and the lots they close are converted to CZK (the average cost pool converts its buys when a
+  sale needs it), so an open buy never needs a rate. `positions-check` matches quantities
+  without any conversion, so it runs on a trade day before the ČNB fixing.
 - **Amounts**: cost = buy price × quantity and proceeds = sale price × quantity in the
   instrument currency, converted with the ČNB rate of that currency (GBX = GBP / 100); charges in
   their own currency (CZK as is). The broker's account-currency `netValue` and `realisedPnl`
@@ -141,7 +148,8 @@ are below. Implementation options:
 - **Rate cache**: `<home>\invest\cnb\daily-<year>.json`. A year fetched after its end is never
   fetched again; the current year is fetched again after an hour; when the API is unreachable
   the cached copy is used. A working day after the newest published rate fails with
-  `rate_missing` instead of using an older rate.
+  `rate_missing` instead of using an older rate; this affects only a report whose year has a
+  sale made that day before the fixing (about 14:30).
 - **Privacy**: as ADR-0020. Reports and the cache are outside the repository. Tests use made-up
   data only. Sessions report only counts.
 
@@ -155,7 +163,9 @@ are below. Implementation options:
 - Settlement days ignore exchange holidays; the borderline flag points at the sales where that
   matters. A holiday calendar per market is a possible follow-up.
 - Corporate actions other than splits (spin-offs, mergers, return of capital) stop the report
-  with `unsupported_fill_type` until they are handled (research section 7).
+  with `unsupported_fill_type` until they are handled (research section 7). A split or reverse
+  split that changes the ISIN (common for reverse splits) stops with `split_mismatch`, because
+  its SELL and BUY have different ISINs; the lots would need to move to the new ISIN.
 - The published uniform rate table must get the 2026 values when GFŘ publishes them (normally in
   January 2027); until then the computed value is used and flagged.
 - Revisit when another broker is imported (matching scope), when the adviser answers section
