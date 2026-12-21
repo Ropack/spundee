@@ -1,6 +1,6 @@
 # ADR-0021: Backend on the home PC: an ASP.NET Core server with SQLite, an HTTPS tunnel with OAuth, and hand-written sync
 
-- **Status**: Proposed
+- **Status**: Accepted (owner, 2026-12-21)
 - **Date**: 2026-12-21
 - **Trekker**: TREK-13 (EPIC-5)
 
@@ -42,9 +42,9 @@ From the product scope (ADR-0002) and the task:
 - **Reaching the server**: the phones must sync away from home. The owner chose a public HTTPS
   tunnel, with **every exposed endpoint protected by OAuth**, over a private VPN on the phones
   and over syncing on home Wi-Fi only. The review of this record added a hybrid (only the
-  sign-in, MCP and bank callback paths public, the sync API private on Tailscale); the owner
-  chooses between the fully public and the hybrid exposure when accepting this record (see
-  *Exposure*).
+  sign-in, MCP and bank callback paths public, the sync API private on Tailscale). When
+  accepting this record the owner chose the **fully public** exposure, because they do not want
+  a VPN app on the phones (see *Exposure*).
 - **Web frontend**: the owner also plans a separate web frontend for browsing the data the
   backend collects (TREK-106), so the server's auth must serve a browser client too.
 - **Remote MCP connector**: no firm need yet ("not sure"). With the public tunnel chosen it can
@@ -180,8 +180,8 @@ server for MCP), offline sync, Flutter SDK quality, server-side jobs, effort, co
    phones (one VPN at a time on Android and iOS); the MCP connector and the bank redirect
    cannot work, because they are called from the internet. Rejected: it blocks TREK-71 and
    TREK-61.
-3. **Fully public: one HTTPS tunnel for every path, everything behind OAuth (the owner's first
-   choice).** Tailscale Funnel (free, fixed `*.ts.net` name, no domain needed) or Cloudflare
+3. **Fully public: one HTTPS tunnel for every path, everything behind OAuth (chosen by
+   the owner).** Tailscale Funnel (free, fixed `*.ts.net` name, no domain needed) or Cloudflare
    Tunnel (free, needs a domain on Cloudflare). No ports opened on the router, no app on the
    phones. Cons: every sync, attachment and web frontend path is internet-facing, so OAuth,
    rate limiting and updates carry the whole defence of the financial data; scanners find the
@@ -209,8 +209,9 @@ a Windows service, stores data in **SQLite through EF Core** and attachments in 
 content-addressed folder, is reachable from outside through an **HTTPS tunnel** with **every
 data endpoint behind OAuth**, and syncs with the apps through a **hand-written pull/push
 protocol** over drift. The same build runs later in a Linux container on a VPS or a hosting
-service. Which paths the tunnel makes public (fully public or hybrid) is the owner's choice at
-acceptance, see *Exposure*; nothing else in this record depends on it.
+service. The tunnel makes **every path public** (exposure A, the owner's choice); the hybrid
+exposure stays documented as the alternative, see *Exposure*. Nothing else in this record
+depends on that choice.
 
 ### Server
 
@@ -264,10 +265,10 @@ acceptance, see *Exposure*; nothing else in this record depends on it.
 
 ### Exposure
 
-The server listens on `localhost` only; the tunnel forwards to it. Two configurations, same
-server code; the owner picks one when accepting this record and can switch later:
+The server listens on `localhost` only; the tunnel forwards to it. Two configurations were
+compared, with the same server code; the owner chose A and can switch to B later:
 
-| | A. Fully public (owner's first choice) | B. Hybrid (recommended) |
+| | A. Fully public (chosen) | B. Hybrid (documented alternative) |
 |---|---|---|
 | Public through Funnel (port 443) | Every path | Only OAuth/OpenID endpoints and metadata, sign-in pages, `/mcp`, the Enable Banking callback |
 | Sync, attachments, web frontend API | Public, behind OAuth | Tailnet only (`tailscale serve` on a second port), still behind OAuth |
@@ -278,14 +279,15 @@ server code; the owner picks one when accepting this record and can switch later
 | Attachment traffic | Through Funnel relays and their unpublished bandwidth limits | Direct over WireGuard |
 | Conflicts | None | Takes the one VPN slot on Android and iOS |
 
-**Recommendation: B (hybrid).** It keeps the financial data and every write path off the
-internet for the price of one app on each phone, and it still serves the MCP connector and the
-bank callback. A is acceptable if the Tailscale app on the partner's iPhone or the VPN slot is a
-problem: the server is built for it anyway (OAuth on every data endpoint), and switching from B
-to A is one tunnel command.
+**Chosen: A (fully public)**, by the owner on 2026-12-21, because they do not want a VPN app on
+the phones. This session had recommended B: it keeps the financial data and every write path off
+the internet for the price of one app on each phone. A is acceptable because the server is built
+for it anyway (OAuth on every data endpoint, the rules below). **B stays the documented
+alternative**: switching to it later is configuration (a second listener port and tunnel
+settings), not a code rewrite, and is worth revisiting if the threat picture changes.
 
-Tunnel choice: **Tailscale Funnel** first (`https://<pc>.<tailnet>.ts.net`, free, no domain; B
-needs Tailscale anyway). If Funnel proves unreliable on Windows, **Cloudflare Tunnel** with a
+Tunnel choice: **Tailscale Funnel** first (`https://<pc>.<tailnet>.ts.net`, free, no domain;
+Tailscale is installed only on the PC, the phones need nothing). If Funnel proves unreliable on Windows, **Cloudflare Tunnel** with a
 domain the owner registers (about 10 EUR a year); with it, TLS ends at Cloudflare, so Cloudflare
 can read the traffic, including financial data and tokens, and B then uses Cloudflare only for
 the public paths and `tailscale serve` for the rest.
@@ -415,9 +417,12 @@ Cloudflare Tunnel or DNS), and start it. No code change; only configuration.
 - Logic that exists only in Dart today is ported to C# when its job moves to the server: the
   Spendee Firestore client (EPIC-7) and the Trading 212 client. The Dart CLIs keep working
   meanwhile; entry stays in Dart (ADR-0006).
-- Part (hybrid) or all (fully public) of the server is on the internet. Its security depends on
-  OAuth, the allowlist, rate limiting and timely updates; any endpoint added later must require
-  a token. A security review is part of the first server PR.
+- The whole server is on the internet (exposure A). Its security depends on OAuth, the
+  allowlist, rate limiting and timely updates; any endpoint added later must require a token.
+  A security review is part of the first server PR.
+- Switching to the hybrid exposure (B) later stays possible by configuration: a second loopback
+  listener port for the sync, attachment and frontend API, published with `tailscale serve`, and
+  the Tailscale app on the phones. No change to the API or the clients other than the base URL.
 - Away-from-home sync and the MCP connector depend on the PC being on and the tunnel working.
 - Shared wallets and conflicts are handled by our own protocol; it needs thorough tests
   (two clients, concurrent edits, deletes, retries, membership changes).
@@ -426,14 +431,18 @@ Cloudflare Tunnel or DNS), and start it. No code change; only configuration.
 - Revisit when: the PC is off too often for the owner's needs (move to hosting); the user count
   grows beyond the household (Postgres, PowerSync); Tailscale Funnel's free terms change.
 
-### Follow-up work (proposed)
+### Follow-up work
 
 1. **Server skeleton**: `server/` solution, .NET pin, Windows service, SQLite with EF Core
    migrations, health check, OpenAPI (off in production), request size limits, CI job, test
    setup.
-2. **Tunnel setup and hardening**: the chosen exposure (A or B) with Tailscale Funnel and serve
-   (fallback Cloudflare Tunnel; if chosen, document that Cloudflare terminates TLS and can read
-   the traffic). Notes for this task:
+2. **Tunnel setup and hardening**: exposure A with Tailscale Funnel (fallback Cloudflare Tunnel;
+   if chosen, document that Cloudflare terminates TLS and can read the traffic). Notes for this
+   task:
+   - should the hybrid (B) ever be chosen, do not rely on Funnel path mappings alone: the server
+     listens on two loopback ports, maps the public route groups (OAuth/OpenID, `/mcp`, the bank
+     callback) only on the Funnel port and the sync, attachment and frontend API only on the
+     tailnet port, so a tunnel misconfiguration cannot expose sync;
    - never trust loopback; read the client address from `X-Forwarded-For` (Funnel) or
      `CF-Connecting-IP` (Cloudflare), trusted only from the loopback proxy, for rate limiting
      and logs; no HTTP admin endpoint;
@@ -448,7 +457,19 @@ Cloudflare Tunnel or DNS), and start it. No code change; only configuration.
    DCR), Google sign-in, allowlist on Google `sub` with `email_verified`, separate audiences for
    the app API and `/mcp`, PKCE clients for Android, iOS, Windows, web and the web frontend.
 4. **Secret store**: Data Protection with the certificate-protected key ring, the certificate
-   export at setup, the `secrets` command over a local named pipe.
+   export at setup, the `secrets` command over a local named pipe. Notes for this task:
+   - named pipe: reject remote clients (`PIPE_REJECT_REMOTE_CLIENTS`, or a deny entry for
+     `NT AUTHORITY\NETWORK`), since a pipe is reachable over SMB from the LAN;
+   - against pipe squatting, the service creates the pipe as its first instance
+     (`FILE_FLAG_FIRST_PIPE_INSTANCE`), and the command checks that the pipe server is the
+     service (`GetNamedPipeServerProcessId` or the owner SID) before it sends a value;
+   - the service checks the caller's identity itself, not only through the ACL, and the pipe
+     accepts `set` only, never `get`;
+   - certificate renewal: keep old certificates available (for example
+     `UnprotectKeysWithAnyCertificate`) so keys protected with an older certificate still
+     decrypt;
+   - after the PFX export, make the private key non-exportable; note in the runbook that local
+     administrators can still read it, which is acceptable on a single-owner PC.
 5. **Backups**: nightly snapshot job, encryption of the snapshot and the attachments for cloud
    folders, rotation, restore command, CI restore test and a periodic restore drill (takes over
    TREK-91's goal for the server store).
@@ -465,7 +486,7 @@ Cloudflare Tunnel or DNS), and start it. No code change; only configuration.
    - attachments: upload before the row that references them, access check through a
      referencing row the user may see, garbage collection of orphans.
 8. **Web frontend** (TREK-106): uses the same OAuth server as a pre-registered browser client
-   and may be served by the ASP.NET server; with exposure B it is reachable only on the tailnet.
+   and may be served by the ASP.NET server; with exposure A it is public behind OAuth.
 9. Existing tasks that now depend on the skeleton: TREK-92 (entry store to the server),
    TREK-71 (MCP connector, optional while on the PC), TREK-61 (PSD2), TREK-62 (market data),
    TREK-35 (Spendee sync design), and a new task to move the Trading 212 import into a server

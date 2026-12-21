@@ -27,11 +27,11 @@ before implementation, and each confirmed decision gets a decision record in
 | Local DB | drift (SQLite; web via WASM, Windows/Android native) *(proposed)* |
 | Immutable models | freezed + json_serializable *(proposed)* |
 | Charts | fl_chart *(proposed)* |
-| Backend server | ASP.NET Core (C#, .NET 10 LTS) on the owner's Windows PC as a Windows service, later a Linux container *(proposed, [ADR-0021](decisions/0021-backend-and-sync.md))* |
-| Server database | SQLite through EF Core; attachments in a SHA-256 keyed folder *(proposed, ADR-0021)* |
-| Auth | Own OAuth 2.1 / OpenID Connect server (OpenIddict), pre-registered clients only, Google sign-in, user allowlist *(proposed, ADR-0021)* |
-| Sync | Hand-written pull/push over drift with a server change counter *(proposed, ADR-0021)* |
-| Remote access | HTTPS tunnel (Tailscale Funnel, fallback Cloudflare Tunnel), every data endpoint behind OAuth; fully public or hybrid (sync API on the tailnet only), owner's choice *(proposed, ADR-0021)* |
+| Backend server | ASP.NET Core (C#, .NET 10 LTS) on the owner's Windows PC as a Windows service, later a Linux container ([ADR-0021](decisions/0021-backend-and-sync.md)) |
+| Server database | SQLite through EF Core; attachments in a SHA-256 keyed folder (ADR-0021) |
+| Auth | Own OAuth 2.1 / OpenID Connect server (OpenIddict), pre-registered clients only, Google sign-in, user allowlist (ADR-0021) |
+| Sync | Hand-written pull/push over drift with a server change counter (ADR-0021) |
+| Remote access | HTTPS tunnel (Tailscale Funnel, fallback Cloudflare Tunnel), fully public, every data endpoint behind OAuth (ADR-0021) |
 | Tests | flutter_test, mocktail, drift in-memory DB |
 
 ## Layout
@@ -52,7 +52,7 @@ packages/              # pure-Dart packages (no Flutter), part of the pub worksp
   spundee_records/     # entry record store: payment sources, attachments (ADR-0011)
   spundee_invest/      # read-only Trading 212 history import, `invest` CLI (ADR-0020)
 tool/                  # scripts; tool/ledger.cmd runs the ledger CLI, tool/invest.cmd the invest CLI
-server/                # ASP.NET Core backend (.NET solution), proposed in ADR-0021
+server/                # ASP.NET Core backend (.NET solution), ADR-0021
 ```
 
 Pure-Dart packages under `packages/` are members of the pub workspace declared in the root
@@ -68,22 +68,22 @@ Every synced table has:
 - `deletedAt` — nullable; deletes are soft (tombstones) so they can sync.
 - `syncState` *(later)* — dirty flag / last synced version.
 
-Conflict policy *(proposed, [ADR-0021](decisions/0021-backend-and-sync.md))*: the server keeps
+Conflict policy ([ADR-0021](decisions/0021-backend-and-sync.md)): the server keeps
 a monotonic `version` per row; a push names the version it was based on and the field groups
 it changed. On a concurrent change, groups changed on one side are taken; a money group changed
 on both sides becomes a conflict the user resolves; other groups changed on both sides go as a
 whole to the later change (client time clamped to server time); losing values are kept in a
 conflict log. Details in the sync engine task (TREK-27).
 
-## Backend *(proposed)*
+## Backend
 
-Decided in [ADR-0021](decisions/0021-backend-and-sync.md) (Proposed):
+Decided in [ADR-0021](decisions/0021-backend-and-sync.md):
 
 - An ASP.NET Core server in `server/` runs on the owner's Windows PC as a Windows service and
   listens on `localhost`. An HTTPS tunnel (Tailscale Funnel, fallback Cloudflare Tunnel) makes
-  it reachable from the phones and from claude.ai: either every path is public, or only the
-  sign-in, MCP and bank callback paths are, with the sync API on the Tailscale network (the
-  owner chooses). Every data endpoint requires an OAuth token from the server's own
+  it reachable from the phones and from claude.ai. Every path is public (no VPN app on the
+  phones); a hybrid with the sync API on the Tailscale network stays a documented alternative.
+  Every data endpoint requires an OAuth token from the server's own
   authorization server (pre-registered clients, Google sign-in, allowlist of two users).
 - SQLite through EF Core, attachments in a content-addressed folder, secrets encrypted with
   ASP.NET Core Data Protection (key ring protected with a certificate the owner also keeps as an
