@@ -3,7 +3,8 @@
 Read-only import of the owner's Trading 212 history (filled orders, dividends, cash
 transactions) into a local SQLite store, and the `invest` CLI that Claude chat sessions call
 ([ADR-0020](../../docs/decisions/0020-trading212-import-cli.md)). Pure Dart, no Flutter.
-First use: realised gains of this year's sales (TREK-104).
+It also computes the realised gains of a tax year's sales for the Czech tax return
+([ADR-0022](../../docs/decisions/0022-realised-gains-report.md)); **not tax advice**.
 
 - `lib/src/t212_client.dart`: client for the Trading 212 Public API v0 (live). **GET requests
   to the three history endpoints only**; there is no code for orders, exports or any other
@@ -15,6 +16,10 @@ First use: realised gains of this year's sales (TREK-104).
 - `lib/src/invest_store.dart`, `lib/src/schema.dart`: the SQLite store.
 - `lib/src/dpapi_credential_store.dart`: the API key and secret, encrypted with Windows DPAPI.
 - `lib/src/cli.dart`, `bin/invest.dart`: the CLI.
+- Gains report (ADR-0022): `lib/src/decimal.dart` (exact decimals), `lib/src/tax_calendar.dart`
+  (Prague day, settlement lag, time test), `lib/src/cnb_rates.dart` (ČNB daily and uniform
+  rates, cached), `lib/src/gains.dart` (FIFO lot engine, year totals),
+  `lib/src/gains_report.dart` (text, CSV, JSON).
 
 Tests: `dart test` in this folder (CI runs it). All fixtures are made up
 (`test/fake_t212.dart`, `test/fixtures/*.csv`). `test/dpapi_test.dart` runs on Windows only.
@@ -22,8 +27,8 @@ Tests: `dart test` in this folder (CI runs it). All fixtures are made up
 ## Setup (owner, once)
 
 1. In the Trading 212 app (Settings, API), create an API key for the **Invest** account with the
-   **history scopes only** (`history:orders`, `history:dividends`, `history:transactions`; no
-   trading or account scopes). Restricting it to your home IP address is recommended.
+   **history scopes** (`history:orders`, `history:dividends`, `history:transactions`) and, for
+   `positions-check`, `portfolio`; no trading or account scopes. Restricting it to your home IP address is recommended.
 2. In **your own** terminal (not through Claude), from the repository folder, run:
 
    ```powershell
@@ -52,12 +57,15 @@ Every call prints exactly one JSON line on stdout (`{"ok": true, ...}` or
 | `sync [--full]` | Pulls orders, dividends and cash transactions. The first sync of each kind (or `--full`) reads every page; later syncs stop after the first page that holds only stored items (the API returns the newest first). A sync that did not finish (error, crash) leaves a mark in `sync_state`, and the next sync of that kind reads every page again, so no items are skipped. A `nextPagePath` that repeats stops the sync with `unexpected_response`. Reports per kind: `pages`, `items`, `added`, `matched` (joined with a CSV row), `updated`, `unchanged`, `notFilled` (orders without a fill), `unmapped` (kept raw; `problems` names the field), and the request statistics. |
 | `import-csv <file> [--dry-run]` | Imports an activity statement CSV. Reports per kind `added`, `matched` (joined with an API row) and `already` (imported before), `skippedActions` (by action text), the header `columns` and the `unusedColumns`. `--dry-run` keeps nothing. |
 | `list trades\|dividends\|transactions` | Rows, oldest first. Filters: `--year YYYY` (UTC calendar year), `--isin`, `--side BUY\|SELL` (trades), `--type` (dividends, transactions), `--limit`. Each row has `source`: `api`, `csv` or `api+csv`; trades have their `charges`. |
+| `gains --year YYYY` | Realised gains of the sales whose trade day (Europe/Prague) is in the year; see *Gains report*. Prints counts, warning codes and file paths only. |
+| `positions-check [--details]` | Matches all history and compares the open lots per ISIN with the current Trading 212 positions (`GET /equity/positions`, needs the `portfolio` scope). Prints `isins`, `match`, `nearMatch` (within 0.000001), `mismatch`, `onlyInOpenLots`, `onlyInPositions`; `--details` writes the per-ISIN differences to `<home>\invest\reports\positions-check.csv`. |
 | `status` | Counts per kind, source, side and type; raw item counts; last sync per kind and whether the last one did not finish (`unfinished`); CSV import count; `apiFieldNames`: the field names seen in raw API items (names only, never values). |
 
 Error codes: `usage`, `no_terminal`, `key_empty`, `no_key`, `unauthorized` (401), `scope_missing`
 (403), `rate_limited`, `http_error`, `network_error`, `unexpected_response`, `csv_invalid`,
 `file_not_found`, `file_read_failed`, `key_store_corrupt`, `key_store_unreadable`,
 `key_store_write_failed`, `unsupported_platform`, `store_open_failed`, `schema_too_new`,
+`rate_missing`, `unmatched_sale`, `split_mismatch`, `unsupported_fill_type`, `missing_price`,
 `internal`.
 
 ## Location
@@ -66,6 +74,8 @@ Error codes: `usage`, `no_terminal`, `key_empty`, `no_key`, `unauthorized` (401)
 |---|---|
 | Database | `<home>\invest\trading212.db` |
 | API key (DPAPI) | `<home>\invest\trading212-key.dpapi` |
+| ČNB rate cache | `<home>\invest\cnb\daily-<year>.json` |
+| Gains reports | `<home>\invest\reports\gains-<year>[-fxfee].txt\|csv\|json` |
 
 `<home>` is `SPUNDEE_LEDGER_HOME` when set, otherwise `%APPDATA%\spundee`, the same home as the
 ledger CLI and the entry record store. Nothing here is ever written to the repository; real
@@ -130,3 +140,36 @@ columns the parser does not know. Report only these counts and column names, nev
 CSV actions mapped: `Market|Limit|Stop|Stop limit buy|sell` (trades), `Dividend (<type>)`,
 `Deposit`, `Withdrawal`, `Interest on cash`, `Lending interest`, `Card debit`, `Card credit`,
 `Spending cashback`, `Currency conversion`. Anything else is skipped and counted by name.
+
+## Gains report
+
+**Not tax advice.** The owner's choices and the legal basis are in
+[ADR-0022](../../docs/decisions/0022-realised-gains-report.md) and
+`docs/research/cz-securities-tax.md` section 12.
+
+```powershell
+tool\invest.cmd sync
+tool\invest.cmd gains --year 2026
+tool\invest.cmd positions-check
+```
+
+`gains` options: `--include-fx-fee` (count the currency conversion fee on both legs; off by
+default), `--us-lag N` (US settlement lag from 2024-05-28, default 1; T+2 before), `--uk-lag N`
+and `--eu-lag N` (default 2), `--borderline-days N` (default 3).
+
+- FIFO per ISIN over the whole history; a split (`STOCK_SPLIT` SELL and BUY) scales the open
+  lots and keeps their cost and acquisition day. A sale without an open lot, a split that does
+  not fit, or another fill type stops the report with an error.
+- Trade day = Europe/Prague date of the fill. Both CZK methods are computed: the ČNB daily rate
+  of each leg's trade day, and the uniform rate of each leg's year (published GFŘ value when
+  known, otherwise computed from the month-end ČNB rates and flagged).
+- Time test per lot: acquisition day = trade day + settlement lag (business days, holidays not
+  known), sale day = trade day; exempt only after the third anniversary; borderline lots are
+  flagged.
+- Per year and method: both 100 000 Kč value-test totals, time-test-exempt proceeds (2025: the
+  40 000 000 Kč cap), taxable gains and losses, the net result floored at zero, příloha č. 2
+  type D reference values, exempt sales over 5 000 000 Kč (§ 38v), the average cost comparison.
+
+The text file is for reading, the CSV has one row per matched lot with both methods, the JSON
+has everything. They stay outside the repository; never paste their contents into Trekker, a PR
+or git.

@@ -88,6 +88,7 @@ void main() {
       'history:orders': 'scope_missing',
       'history:dividends': 'ok',
       'history:transactions': 'ok',
+      'portfolio': 'scope_missing', // the fake has no positions set
     });
   });
 
