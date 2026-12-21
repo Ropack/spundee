@@ -4,5 +4,28 @@
     "title": "Spundee server",
     "version": "1.0.0"
   },
-  "paths": { }
+  "paths": {
+    "/health": {
+      "get": {
+        "tags": [
+          "Health"
+        ],
+        "summary": "200 when the server can open its database, 503 otherwise.",
+        "operationId": "GetHealth",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "503": {
+            "description": "Service Unavailable"
+          }
+        }
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "Health"
+    }
+  ]
 }
