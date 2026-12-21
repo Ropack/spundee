@@ -29,9 +29,9 @@ before implementation, and each confirmed decision gets a decision record in
 | Charts | fl_chart *(proposed)* |
 | Backend server | ASP.NET Core (C#, .NET 10 LTS) on the owner's Windows PC as a Windows service, later a Linux container *(proposed, [ADR-0021](decisions/0021-backend-and-sync.md))* |
 | Server database | SQLite through EF Core; attachments in a SHA-256 keyed folder *(proposed, ADR-0021)* |
-| Auth | Own OAuth 2.1 / OpenID Connect server (OpenIddict), Google sign-in, user allowlist *(proposed, ADR-0021)* |
+| Auth | Own OAuth 2.1 / OpenID Connect server (OpenIddict), pre-registered clients only, Google sign-in, user allowlist *(proposed, ADR-0021)* |
 | Sync | Hand-written pull/push over drift with a server change counter *(proposed, ADR-0021)* |
-| Remote access | Public HTTPS tunnel (Tailscale Funnel, fallback Cloudflare Tunnel), every endpoint behind OAuth *(proposed, ADR-0021)* |
+| Remote access | HTTPS tunnel (Tailscale Funnel, fallback Cloudflare Tunnel), every data endpoint behind OAuth; fully public or hybrid (sync API on the tailnet only), owner's choice *(proposed, ADR-0021)* |
 | Tests | flutter_test, mocktail, drift in-memory DB |
 
 ## Layout
@@ -69,21 +69,25 @@ Every synced table has:
 - `syncState` *(later)* — dirty flag / last synced version.
 
 Conflict policy *(proposed, [ADR-0021](decisions/0021-backend-and-sync.md))*: the server keeps
-a monotonic `version` per row; a push names the version it was based on. On a concurrent change
-the server merges per field: fields changed on one side are taken, a field changed on both sides
-goes to the later `updatedAt`, and the losing value is kept in a conflict log. Details in the
-sync engine task (TREK-27).
+a monotonic `version` per row; a push names the version it was based on and the field groups
+it changed. On a concurrent change, groups changed on one side are taken; a money group changed
+on both sides becomes a conflict the user resolves; other groups changed on both sides go as a
+whole to the later change (client time clamped to server time); losing values are kept in a
+conflict log. Details in the sync engine task (TREK-27).
 
 ## Backend *(proposed)*
 
 Decided in [ADR-0021](decisions/0021-backend-and-sync.md) (Proposed):
 
 - An ASP.NET Core server in `server/` runs on the owner's Windows PC as a Windows service and
-  listens on `localhost`. A public HTTPS tunnel (Tailscale Funnel, fallback Cloudflare Tunnel)
-  makes it reachable from the phones and from claude.ai; every data endpoint requires an OAuth
-  token from the server's own authorization server (Google sign-in, allowlist of two users).
+  listens on `localhost`. An HTTPS tunnel (Tailscale Funnel, fallback Cloudflare Tunnel) makes
+  it reachable from the phones and from claude.ai: either every path is public, or only the
+  sign-in, MCP and bank callback paths are, with the sync API on the Tailscale network (the
+  owner chooses). Every data endpoint requires an OAuth token from the server's own
+  authorization server (pre-registered clients, Google sign-in, allowlist of two users).
 - SQLite through EF Core, attachments in a content-addressed folder, secrets encrypted with
-  ASP.NET Core Data Protection (key ring protected with DPAPI on the PC), nightly backups.
+  ASP.NET Core Data Protection (key ring protected with a certificate the owner also keeps as an
+  export), nightly backups.
 - Server jobs (Spendee sync, PSD2 polling, market data, later the Trading 212 import) run on
   Quartz.NET, are idempotent and catch up after the PC was off.
 - The app and the CLIs talk to it through a Dart client generated from the server's OpenAPI

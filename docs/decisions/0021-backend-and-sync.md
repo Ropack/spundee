@@ -1,4 +1,4 @@
-# ADR-0021: Backend on the home PC: an ASP.NET Core server with SQLite, a public tunnel with OAuth, and hand-written sync
+# ADR-0021: Backend on the home PC: an ASP.NET Core server with SQLite, an HTTPS tunnel with OAuth, and hand-written sync
 
 - **Status**: Proposed
 - **Date**: 2026-12-21
@@ -41,17 +41,29 @@ From the product scope (ADR-0002) and the task:
   away.
 - **Reaching the server**: the phones must sync away from home. The owner chose a public HTTPS
   tunnel, with **every exposed endpoint protected by OAuth**, over a private VPN on the phones
-  and over syncing on home Wi-Fi only.
+  and over syncing on home Wi-Fi only. The review of this record added a hybrid (only the
+  sign-in, MCP and bank callback paths public, the sync API private on Tailscale); the owner
+  chooses between the fully public and the hybrid exposure when accepting this record (see
+  *Exposure*).
+- **Web frontend**: the owner also plans a separate web frontend for browsing the data the
+  backend collects (TREK-106), so the server's auth must serve a browser client too.
 - **Remote MCP connector**: no firm need yet ("not sure"). With the public tunnel chosen it can
   be served from the PC under the same OAuth when it is built (TREK-71).
 
 ### Facts checked for this record
 
 - A claude.ai custom connector is called from Anthropic's cloud, so the MCP server must be
-  reachable from the public internet over HTTPS. Claude supports OAuth with dynamic client
-  registration or a pre-registered client whose redirect URL is
+  reachable from the public internet over HTTPS on port 443. Claude supports OAuth with Client ID
+  Metadata Documents (its preferred way), dynamic client registration, or a client registered by
+  the server owner ("your own OAuth client") whose redirect URL is
   `https://claude.ai/api/mcp/auth_callback`
-  ([custom connectors](https://claude.com/docs/connectors/custom/add-unlisted)).
+  ([custom connectors](https://claude.com/docs/connectors/custom/add-unlisted)). The server must
+  publish OAuth protected resource metadata (RFC 9728) whose `resource` equals the MCP URL, and
+  support PKCE with `S256`. Claude Code uses loopback redirects instead.
+- OpenIddict (the .NET OAuth 2.1 / OpenID Connect server library, releases 7.x, 8.0 in preview)
+  supports authorization code with PKCE, refresh token rotation and pre-registered clients, but
+  **not** dynamic client registration (openiddict-core issue #2404 is open) or Client ID
+  Metadata Documents.
 - The official MCP C# SDK reached 1.0 in March 2026 and 2.0 in July 2026; the package
   `ModelContextProtocol.AspNetCore` serves Streamable HTTP and supports the MCP authorization
   spec ([1.0 announcement](https://devblogs.microsoft.com/dotnet/release-v10-of-the-official-mcp-csharp-sdk/),
@@ -60,10 +72,15 @@ From the product scope (ADR-0002) and the task:
   `<machine>.<tailnet>.ts.net` (ports 443, 8443 or 10000 only), with the certificate managed by
   Tailscale and TLS ending on the PC; it is part of the free Personal plan, which is for
   non-commercial use ([Funnel](https://tailscale.com/kb/1223/), [CLI](https://tailscale.com/kb/1311/funnel)).
-  On Windows the command runs from an Administrator console. One user reported Funnel shown as
-  active on Windows but unreachable from outside (forum report, not confirmed).
+  Funnel has bandwidth limits that are not published and cannot be configured. On Windows the
+  command runs from an Administrator console. One user reported Funnel shown as active on
+  Windows but unreachable from outside (forum report, not confirmed). `tailscale serve`
+  publishes a port only inside the tailnet; a port is either private (serve) or public (funnel).
 - Cloudflare Tunnel (`cloudflared`, runs as a Windows service) is free but needs a domain whose
-  DNS is on Cloudflare.
+  DNS is on Cloudflare. TLS ends at Cloudflare, so Cloudflare can read the traffic (financial
+  data and tokens).
+- Public HTTPS names of both tunnels appear in Certificate Transparency logs and are scanned
+  soon after they are issued.
 - Enable Banking redirects the user's browser back to an HTTPS URL after the bank consent;
   whether `localhost` is allowed is not documented, so the public HTTPS name serves as the
   redirect (TREK-58 verifies).
@@ -94,9 +111,11 @@ From the product scope (ADR-0002) and the task:
   SQL schema with client UUIDs, UTC timestamps and soft deletes moves to the server database as
   it is (TREK-92). The package boundary ("models and a store interface without `dart:io`")
   is kept on the Dart side: the CLI gets an HTTP implementation of the store interface.
-- ADR-0020 (Trading 212 import CLI, PR #31) — consistent with; it chose a local CLI "until the
-  backend exists" and DPAPI for the key. This record keeps DPAPI on the PC, behind a portable
-  abstraction, and moves the import to a server job later (TREK-62 and a follow-up).
+- ADR-0020 (Trading 212 import CLI) — consistent with; it chose a local CLI "until the
+  backend exists" and DPAPI for the key. The CLI keeps its DPAPI file. The server protects its
+  secrets with Data Protection and a certificate whose private key Windows guards with DPAPI,
+  so the key ring can be restored on another machine; the import moves to a server job later
+  (TREK-62 and a follow-up).
 - ADR-0004 (pin Flutter version) — consistent with; the server adds a pinned .NET SDK.
 - ADR-0001, ADR-0003, ADR-0007, ADR-0008, ADR-0012 to ADR-0018 — reviewed; unrelated
   (process, entry details).
@@ -128,7 +147,7 @@ server for MCP), offline sync, Flutter SDK quality, server-side jobs, effort, co
    the owner prefers C#.
 5. **Custom server in C#** (ASP.NET Core minimal APIs, EF Core). Pros: the owner's strongest
    stack; mature libraries for everything the server needs: OpenIddict (OAuth 2.1 / OpenID
-   Connect authorization server, PKCE, dynamic client registration), Google sign-in,
+   Connect authorization server with PKCE and pre-registered clients), Google sign-in,
    `BackgroundService` and Quartz.NET for jobs, built-in rate limiting, OpenAPI generation,
    ASP.NET Core Data Protection, `UseWindowsService` for running as a Windows service, Linux
    containers via `dotnet publish /t:PublishContainer`, EF Core with SQLite and Postgres
@@ -157,29 +176,48 @@ server for MCP), offline sync, Flutter SDK quality, server-side jobs, effort, co
 ### Reaching the server from outside
 
 1. **Home Wi-Fi only.** Safest; no sync away from home. Rejected by the owner.
-2. **Private VPN (Tailscale) on the PC and both phones.** Server never public. Cons: a VPN app
-   on both phones (one VPN at a time on Android and iOS); the MCP connector and the bank
-   redirect still need a public endpoint. Not chosen by the owner.
-3. **Public HTTPS tunnel, everything behind OAuth (chosen by the owner).** Tailscale Funnel
-   (free, fixed `*.ts.net` name, no domain needed) or Cloudflare Tunnel (free, needs a
-   domain on Cloudflare). No ports opened on the router. Cons: the server is on the internet,
-   so authentication, rate limiting and updates carry the whole defence.
+2. **Private VPN (Tailscale) for everything.** Server never public. Cons: a VPN app on both
+   phones (one VPN at a time on Android and iOS); the MCP connector and the bank redirect
+   cannot work, because they are called from the internet. Rejected: it blocks TREK-71 and
+   TREK-61.
+3. **Fully public: one HTTPS tunnel for every path, everything behind OAuth (the owner's first
+   choice).** Tailscale Funnel (free, fixed `*.ts.net` name, no domain needed) or Cloudflare
+   Tunnel (free, needs a domain on Cloudflare). No ports opened on the router, no app on the
+   phones. Cons: every sync, attachment and web frontend path is internet-facing, so OAuth,
+   rate limiting and updates carry the whole defence of the financial data; scanners find the
+   name through Certificate Transparency at once; a flood reaches the PC (no WAF on Funnel);
+   attachment sync goes through Funnel's unpublished bandwidth limits.
+4. **Hybrid: public only where the internet must call in, the rest on the tailnet (added by the
+   review).** Funnel publishes one port with only the OAuth and OpenID endpoints (sign-in,
+   token, discovery, the RFC 9728 metadata), `/mcp` and the Enable Banking callback. The sync,
+   attachment and web frontend API is on a second port published with `tailscale serve`, so
+   only devices in the owner's tailnet reach it; it still requires OAuth tokens. Pros: the bulk
+   of the financial data and the largest attack surface (sync writes, uploads) are not on the
+   internet; a stolen token alone is not enough to read data from outside; attachment traffic
+   goes directly over WireGuard, not through Funnel's relays. Cons: the Tailscale app on both
+   phones and on any browser device for the web frontend, signed in to the owner's tailnet (the
+   partner can be given only the PC through node sharing); it occupies the single VPN slot on
+   Android and iOS, so a work or commercial VPN conflicts with it; sync away from home stops
+   while Tailscale is switched off on a phone (the app keeps working offline and syncs later);
+   one more thing to set up. The server code is the same as in option 3: the difference is
+   tunnel configuration, so the owner can switch between 3 and 4 later without a code change.
 
 ## Decision
 
 Build a **custom ASP.NET Core server (C#, .NET 10 LTS)** that runs on the owner's Windows PC as
 a Windows service, stores data in **SQLite through EF Core** and attachments in a
-content-addressed folder, is reachable from outside through a **public HTTPS tunnel** with
-**every endpoint behind OAuth**, and syncs with the apps through a **hand-written pull/push
+content-addressed folder, is reachable from outside through an **HTTPS tunnel** with **every
+data endpoint behind OAuth**, and syncs with the apps through a **hand-written pull/push
 protocol** over drift. The same build runs later in a Linux container on a VPS or a hosting
-service.
+service. Which paths the tunnel makes public (fully public or hybrid) is the owner's choice at
+acceptance, see *Exposure*; nothing else in this record depends on it.
 
 ### Server
 
 - Folder `server/` in this repository: a .NET solution (`Spundee.Server` web app,
   `Spundee.Server.Tests`), .NET SDK version pinned in `global.json`.
 - ASP.NET Core minimal APIs grouped by feature; EF Core migrations; OpenAPI document generated
-  at build time.
+  at build time (the OpenAPI and Swagger UI endpoints are off in production).
 - Jobs as hosted services on Quartz.NET (persistent job store in the same database), each
   idempotent and driven by a stored cursor, so a run missed while the PC was off is caught up
   at the next start.
@@ -193,8 +231,9 @@ service.
 
 - **SQLite** (one file, WAL mode) through EF Core: no database service to run on the PC, a
   consistent backup with `VACUUM INTO`, and enough for two users on a VPS too. Portable column
-  types (text, integer) and client UUIDs as in ADR-0011, so a move to Postgres through the
-  EF Core provider stays possible if it is ever needed.
+  types (text, integer) and client UUIDs as in ADR-0011. A later move to Postgres through the
+  EF Core provider is possible but not free: the sync change counter relies on SQLite's single
+  writer (see *Sync protocol*).
 - **Attachments** in a folder keyed by SHA-256 (as ADR-0011), behind an `IBlobStore` interface,
   so S3-compatible object storage can replace it on hosting.
 - Money as integer minor units, dates and times as ISO text, UTC timestamps, as in
@@ -203,67 +242,127 @@ service.
 ### Accounts and authentication
 
 - The server is its own **OAuth 2.1 / OpenID Connect authorization server** (OpenIddict).
-  Users sign in with **Google**; only accounts on an allowlist kept in the server configuration
-  (not in the repository) are accepted: the owner and the partner.
-- The apps use the authorization code flow with PKCE (`flutter_appauth` on Android and iOS, a
-  loopback redirect on Windows, a redirect page on web) and get short-lived access tokens plus
-  rotating refresh tokens.
-- The MCP endpoint uses the same authorization server, with dynamic client registration or a
-  pre-registered claude.ai client, as the MCP authorization spec and claude.ai expect.
-- No endpoint answers without a valid token, except the OAuth and OpenID discovery endpoints,
-  the sign-in pages, the Enable Banking consent callback (which checks its one-time `state`)
-  and a health check that returns no data.
+  Users sign in with **Google**. Only accounts on an allowlist in the server configuration (not
+  in the repository) are accepted: the owner and the partner. The allowlist matches the Google
+  subject (`sub`) and requires `email_verified`; the e-mail address alone is not trusted.
+- **All clients are pre-registered** in the server configuration; **dynamic client registration
+  is off** (OpenIddict does not offer it, and on a public server open registration would let
+  anyone register a client with their own redirect URI and phish an allowlisted user):
+  - the Flutter app: authorization code with PKCE (`flutter_appauth` on Android and iOS, a
+    loopback redirect on Windows, a redirect page on web), short-lived access tokens, rotating
+    refresh tokens;
+  - the web frontend (TREK-106): the same flow as a browser client;
+  - claude.ai: a client registered as "your own OAuth client" in the connector settings, with the
+    redirect `https://claude.ai/api/mcp/auth_callback`; Claude Code, if used, as a second client
+    with loopback redirects. The MCP endpoint publishes protected resource metadata (RFC 9728)
+    with `resource` equal to the MCP URL and requires PKCE `S256`.
+- Tokens carry an audience per resource: the app API (sync, attachments, web frontend reads)
+  and `/mcp` are separate audiences, so a token issued to claude.ai cannot call the sync API.
+- No endpoint answers without a valid token, except the OAuth and OpenID endpoints and their
+  metadata, the sign-in pages, the Enable Banking consent callback (which checks its one-time
+  `state`) and a health check that returns no data.
 
-### Reaching the server
+### Exposure
 
-- The server listens on `localhost` only. A tunnel publishes it on one public HTTPS name.
-  First choice **Tailscale Funnel** (`https://<pc>.<tailnet>.ts.net`, free, no domain); if Funnel
-  proves unreliable on Windows, **Cloudflare Tunnel** with a domain the owner registers
-  (about 10 EUR a year). The setup task (follow-up) tries Funnel first.
-- Defence for a public server: OAuth on every data endpoint; the user allowlist; ASP.NET Core
-  rate limiting per client and per IP on sign-in and token endpoints; HTTPS only (the tunnel
-  terminates TLS on the PC for Funnel, at Cloudflare for Cloudflare Tunnel); no admin or secret
-  endpoints over the tunnel (see Secrets); request logging without bodies or tokens; automatic
-  .NET and package security updates through Dependabot; the tunnel can be switched off with one
-  command.
+The server listens on `localhost` only; the tunnel forwards to it. Two configurations, same
+server code; the owner picks one when accepting this record and can switch later:
+
+| | A. Fully public (owner's first choice) | B. Hybrid (recommended) |
+|---|---|---|
+| Public through Funnel (port 443) | Every path | Only OAuth/OpenID endpoints and metadata, sign-in pages, `/mcp`, the Enable Banking callback |
+| Sync, attachments, web frontend API | Public, behind OAuth | Tailnet only (`tailscale serve` on a second port), still behind OAuth |
+| Apps on the phones | Spundee only | Spundee plus the Tailscale app, signed in to the owner's tailnet (partner via node sharing of the PC) |
+| Away-from-home sync | Always, when the PC is on | When the PC is on and Tailscale is on in the phone |
+| Attack surface on the internet | All endpoints, including writes and uploads | Sign-in, token, MCP and callback only |
+| A stolen access token | Reads and writes data from anywhere | Useless outside the tailnet (except an MCP token on `/mcp`) |
+| Attachment traffic | Through Funnel relays and their unpublished bandwidth limits | Direct over WireGuard |
+| Conflicts | None | Takes the one VPN slot on Android and iOS |
+
+**Recommendation: B (hybrid).** It keeps the financial data and every write path off the
+internet for the price of one app on each phone, and it still serves the MCP connector and the
+bank callback. A is acceptable if the Tailscale app on the partner's iPhone or the VPN slot is a
+problem: the server is built for it anyway (OAuth on every data endpoint), and switching from B
+to A is one tunnel command.
+
+Tunnel choice: **Tailscale Funnel** first (`https://<pc>.<tailnet>.ts.net`, free, no domain; B
+needs Tailscale anyway). If Funnel proves unreliable on Windows, **Cloudflare Tunnel** with a
+domain the owner registers (about 10 EUR a year); with it, TLS ends at Cloudflare, so Cloudflare
+can read the traffic, including financial data and tokens, and B then uses Cloudflare only for
+the public paths and `tailscale serve` for the rest.
+
+Rules for either configuration:
+
+- OAuth on every data endpoint; the allowlist; ASP.NET Core rate limiting per client and per IP
+  on sign-in and token endpoints.
+- Every tunnelled request reaches Kestrel from loopback. The server never grants extra access
+  because a request comes from loopback, and it has **no HTTP admin endpoint at all**. For rate
+  limiting and logs it reads the client address from the forwarded header (`X-Forwarded-For`
+  from Funnel, `CF-Connecting-IP` from Cloudflare), trusted only from the loopback proxy.
+- Request size limits, including attachment uploads; request logging without bodies or tokens.
+- The tunnel can be switched off with one command.
 - The public name is the OAuth issuer. Changing it (for example to a domain when moving to
   hosting) means every client signs in once more; to avoid that, the owner may register a
-  domain from the start and use Cloudflare Tunnel.
+  domain from the start.
 
 ### Secrets
 
 - Secrets the server holds: the Spendee refresh tokens (ADR-0010), the Trading 212 key and
   secret (ADR-0020), the Enable Banking application private key (TREK-61), the market data API
   key (TREK-62), the OAuth signing and encryption keys, the Google OAuth client secret.
-- Stored encrypted in the database with **ASP.NET Core Data Protection**. On the PC the key ring
-  is protected with **Windows DPAPI** (`ProtectKeysWithDpapi`, the service account's user
-  scope), as ADR-0020 chose for the CLI. On hosting the key ring is protected with a
-  certificate or the provider's key vault, configured, not coded: the abstraction is what makes
-  the move portable.
-- Secrets are entered only by the owner, through a local admin command
-  (`Spundee.Server.exe secrets set <name>`) with a hidden prompt, which talks to the database
-  directly, never over the tunnel. Claude never sees them. They never appear in logs, output,
-  the repository or Trekker.
+- Stored encrypted in the database with **ASP.NET Core Data Protection**. The Data Protection
+  key ring is protected with an **X.509 certificate** (`ProtectKeysWithCertificate`), not with
+  user-scope DPAPI. On the PC the certificate and its private key live in the Windows
+  certificate store (LocalMachine), where Windows protects the private key with DPAPI and an ACL
+  that grants read access to the service account only. On hosting the same certificate comes
+  from a file or the provider's key vault. This is configuration, not code.
+- The owner keeps a **password-protected export (PFX) of that certificate**, made once at setup,
+  in their password manager or another place outside the backup folder. With the key ring from
+  the backup and this export, the data restores on any machine; the export is also what makes
+  the move to hosting possible, so it is made while the original PC works.
+- Secrets are entered only by the owner, with `Spundee.Server.exe secrets set <name>` in their
+  own console, at a hidden prompt. The command does not touch the key ring itself: it sends the
+  value to the running service over a **local named pipe** whose ACL admits only the owner's
+  Windows user (and the service), and the service encrypts and stores it under its own identity.
+  The pipe is not HTTP and is not reachable through the tunnel. In a container the same command
+  runs inside the container with `docker exec`. Claude never sees secrets; they never appear in
+  logs, output, the repository or Trekker.
 
 ### Sync protocol
 
-- Device: drift is the source of truth; every synced row carries the sync-ready columns plus a
-  dirty flag and the last server version it saw.
-- Server: every synced row carries a `version` from one global, monotonic change counter and the
-  id of the user who changed it last. A row a user may see is decided by wallet membership
-  (shared wallets, EPIC-6).
+- Device: drift is the source of truth. Every synced row carries the sync-ready columns, the
+  server `version` it was last based on, and a **set of changed field groups** since that
+  version (empty when clean). The device records the set when it writes, not at push time.
+- Server: every synced row carries a `version` from one global, monotonic change counter, the id
+  of the user who changed it last, and the server time of that change. Which rows a user may
+  see is decided by wallet membership (shared wallets, EPIC-6).
+- **Field groups.** Each synced table declares groups of fields that are only ever merged
+  together. Examples: money (`amount`, `currency`, `originalCurrency`, `originalAmount`,
+  `exchangeRate`); placement (`walletId`, `categoryId`, `type`); description (`note`, `payee`);
+  date (`date`, `time`). A field that belongs to no named group is its own group.
 - **Pull**: `GET /sync/changes?since=<cursor>` returns rows with `version > cursor` that the
   user may see, including tombstones, in pages, with the new cursor.
-- **Push**: `POST /sync/changes` sends dirty rows, each with the `version` it was based on. If
-  the server row did not change since, the server applies it and returns the new version.
-  If it changed (a concurrent edit by the other member or another device), the server merges
-  per field: fields changed on only one side are taken; for a field changed on both sides the
-  later `updatedAt` wins, and the losing value is kept in a conflict log that the app can show.
-  A delete wins over an edit only if it is later; an edit after a delete restores the row.
-- Rows are written in one transaction per push; pushes are idempotent (client ids, base
-  versions), so a retry after a dropped connection is safe.
-- TREK-27 designs the details (tables in scope, paging, clock skew guard, conflict UI) and may
-  refine the merge rule; this record fixes only the shape.
+- **Push**: `POST /sync/changes` with a client-generated push id sends dirty rows, each with its
+  base `version`, its changed groups and the values of those groups. Rules:
+  - If the server row has not changed since the base version, the changed groups are applied.
+  - If it has changed (another member or another device), the server compares changed groups.
+    Groups changed on only one side are taken from that side.
+  - A group changed on both sides is not merged field by field. For the **money group**, the
+    server keeps its own value, marks the row `conflict` and stores the client's value in the
+    conflict log; the user decides in the app, because money records need an explicit
+    decision, not a silent merge (see *Offline sync*, option 3). For other groups the side with the later change wins as a whole group, where the
+    client's time is clamped to the server's receive time; the losing group is kept in the
+    conflict log.
+  - A delete wins over an edit only if it is later; an edit after a delete restores the row.
+  - The server rejects a row whose id belongs to a wallet the user cannot see, and a change that
+    moves a row into such a wallet.
+  - A push is applied in one transaction and deduplicated by push id, so a retry after a dropped
+    connection returns the earlier result instead of logging a conflict with itself.
+- The single global counter is safe because SQLite has one writer at a time. On Postgres,
+  sequence values can commit out of order, so a move to Postgres needs a different cursor
+  (for example a transaction-id based one); TREK-27 notes it.
+- TREK-27 owns the details and may refine the rules within these constraints: the groups per
+  table, paging, membership changes, tombstone retention, attachment sync and the conflict UI
+  (see *Follow-up work*).
 - The app talks to the server through a Dart client generated from the server's OpenAPI
   document, in a pure-Dart package (`packages/spundee_api`), which the CLIs can use too.
 
@@ -287,18 +386,23 @@ removes that.
 
 - A nightly job (and on demand) writes a consistent SQLite snapshot with `VACUUM INTO`, copies
   new attachment files, and copies the Data Protection key ring, to a backup folder the owner
-  chooses (a second disk, or a synced cloud folder; the snapshot is then encrypted with a
-  password the owner keeps). Rotation: 14 daily, 8 weekly, 12 monthly.
-- A restore command and a restore test in CI (snapshot, restore, compare counts and hashes).
-- Without the key ring, encrypted secrets cannot be read; restoring data without it means the
-  owner re-enters the secrets. This replaces the separate local backup of the entry record
-  store (TREK-91) once the store moves to the server.
+  chooses (a second disk, or a synced cloud folder). When the folder is a cloud folder, the
+  snapshot **and the attachments** are encrypted with a key the owner keeps. Rotation: 14 daily,
+  8 weekly, 12 monthly.
+- A restore command and a restore test in CI (snapshot, restore, compare counts and hashes),
+  plus a periodic restore drill on a real backup on another machine, using the certificate
+  export (see *Secrets*).
+- The key ring in the backup is readable only with the certificate. Without the certificate
+  export the data restores, but the encrypted secrets are lost and the owner enters them again.
+  This replaces the separate local backup of the entry record store (TREK-91) once the store
+  moves to the server.
 
 ### Moving to hosting later
 
-The same build is published as a Linux container (or a self-contained binary). Copy the SQLite
-snapshot, the attachment folder and the key ring (re-protected for the new host), point the
-public name at the new host (Tailscale Funnel on the VPS with the same machine name, or the
+The same build is published as a Linux container (or a self-contained binary). On the original
+PC, while it still works, make sure the certificate export exists. Then copy the SQLite snapshot,
+the attachment folder and the key ring, install the certificate from the export on the new host,
+point the public name at the new host (Tailscale on the VPS with the same machine name, or the
 Cloudflare Tunnel or DNS), and start it. No code change; only configuration.
 
 ## Consequences
@@ -311,30 +415,61 @@ Cloudflare Tunnel or DNS), and start it. No code change; only configuration.
 - Logic that exists only in Dart today is ported to C# when its job moves to the server: the
   Spendee Firestore client (EPIC-7) and the Trading 212 client. The Dart CLIs keep working
   meanwhile; entry stays in Dart (ADR-0006).
-- The server is public. Its security depends on OAuth, the allowlist, rate limiting and timely
-  updates; any endpoint added later must require a token. A security review is part of the
-  first server PR.
+- Part (hybrid) or all (fully public) of the server is on the internet. Its security depends on
+  OAuth, the allowlist, rate limiting and timely updates; any endpoint added later must require
+  a token. A security review is part of the first server PR.
 - Away-from-home sync and the MCP connector depend on the PC being on and the tunnel working.
 - Shared wallets and conflicts are handled by our own protocol; it needs thorough tests
-  (two clients, concurrent edits, deletes, retries).
+  (two clients, concurrent edits, deletes, retries, membership changes).
+- Without dynamic client registration, each MCP client (claude.ai, Claude Code) is registered by
+  hand in the server configuration. Revisit if OpenIddict adds DCR or CIMD and a client needs it.
 - Revisit when: the PC is off too often for the owner's needs (move to hosting); the user count
   grows beyond the household (Postgres, PowerSync); Tailscale Funnel's free terms change.
 
 ### Follow-up work (proposed)
 
 1. **Server skeleton**: `server/` solution, .NET pin, Windows service, SQLite with EF Core
-   migrations, health check, OpenAPI, CI job, test setup.
-2. **Tunnel setup and hardening**: Tailscale Funnel on the PC (fallback Cloudflare Tunnel),
-   rate limiting, request logging rules, a written runbook; security review.
-3. **Accounts and sign-in** (TREK-26, updated): OpenIddict, Google sign-in, allowlist, PKCE
-   clients for Android, iOS, Windows and web.
-4. **Secret store**: Data Protection with DPAPI, the local `secrets` command.
-5. **Backups**: nightly snapshot job, rotation, restore command and test (takes over TREK-91's
-   goal for the server store).
+   migrations, health check, OpenAPI (off in production), request size limits, CI job, test
+   setup.
+2. **Tunnel setup and hardening**: the chosen exposure (A or B) with Tailscale Funnel and serve
+   (fallback Cloudflare Tunnel; if chosen, document that Cloudflare terminates TLS and can read
+   the traffic). Notes for this task:
+   - never trust loopback; read the client address from `X-Forwarded-For` (Funnel) or
+     `CF-Connecting-IP` (Cloudflare), trusted only from the loopback proxy, for rate limiting
+     and logs; no HTTP admin endpoint;
+   - the public name is listed in Certificate Transparency logs and will be scanned at once;
+     there is no WAF, so a flood reaches the PC;
+   - measure Funnel bandwidth with real attachment sizes (Funnel limits are not published);
+   - a runbook: rebuilding and redeploying the Windows service, .NET runtime patching
+     (framework-dependent through Microsoft Update or self-contained rebuilds), Tailscale or
+     `cloudflared` auto-update; Dependabot only opens PRs;
+   - security review.
+3. **Accounts and sign-in** (TREK-26, updated): OpenIddict with pre-registered clients only (no
+   DCR), Google sign-in, allowlist on Google `sub` with `email_verified`, separate audiences for
+   the app API and `/mcp`, PKCE clients for Android, iOS, Windows, web and the web frontend.
+4. **Secret store**: Data Protection with the certificate-protected key ring, the certificate
+   export at setup, the `secrets` command over a local named pipe.
+5. **Backups**: nightly snapshot job, encryption of the snapshot and the attachments for cloud
+   folders, rotation, restore command, CI restore test and a periodic restore drill (takes over
+   TREK-91's goal for the server store).
 6. **Generated Dart API client** package `packages/spundee_api`.
-7. **Sync engine** (TREK-27, updated): protocol details, drift side in the app, server side,
-   conflict log.
-8. Existing tasks that now depend on the skeleton: TREK-92 (entry store to the server),
+7. **Sync engine** (TREK-27, updated): field groups per table, protocol details, drift side in
+   the app, server side, conflict log and UI. Notes for this task:
+   - membership changes: a row that becomes visible needs a backfill, a row that stops being
+     visible needs a purge on the device; a plain cursor misses both;
+   - tombstone retention, and a full resync when a client's cursor is older than the purge;
+   - reject pushes for rows in wallets the user cannot see, or moves into such wallets;
+   - clock skew: clamp client times to server time, or use a hybrid logical clock;
+   - push idempotency by push id;
+   - the global counter relies on SQLite's single writer; a Postgres move needs another cursor;
+   - attachments: upload before the row that references them, access check through a
+     referencing row the user may see, garbage collection of orphans.
+8. **Web frontend** (TREK-106): uses the same OAuth server as a pre-registered browser client
+   and may be served by the ASP.NET server; with exposure B it is reachable only on the tailnet.
+9. Existing tasks that now depend on the skeleton: TREK-92 (entry store to the server),
    TREK-71 (MCP connector, optional while on the PC), TREK-61 (PSD2), TREK-62 (market data),
    TREK-35 (Spendee sync design), and a new task to move the Trading 212 import into a server
-   job.
+   job. Note for that task: `docs/research/investments-data.md` recommends restricting the
+   Trading 212 key to the backend's IP address, which does not fit a home PC with a changing
+   public IP; leave the restriction off on the PC, or set it after a move to a host with a fixed
+   IP.
