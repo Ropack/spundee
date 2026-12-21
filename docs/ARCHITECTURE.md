@@ -94,6 +94,8 @@ Decided in [ADR-0021](decisions/0021-backend-and-sync.md):
   document (`packages/spundee_api`).
 - The same build moves later to a Linux container on a VPS or a hosting service by copying the
   data and changing configuration.
+- Server layout, commands, configuration, Windows service install and container build:
+  [server/README.md](../server/README.md).
 
 ## Core domain (first cut)
 
@@ -129,4 +131,7 @@ ledger (TREK-72). It never lives in the repository.
 - Domain logic: plain unit tests.
 - Repositories/DAOs: drift in-memory DB.
 - Widgets: widget tests for screens with non-trivial behavior.
-- CI runs format check, analyze, tests on every PR.
+- Server: xUnit v3 with `WebApplicationFactory` integration tests against a temporary SQLite
+  file (`server/tests/`).
+- CI runs format check, analyze, tests on every PR; a second job runs `dotnet format
+  --verify-no-changes`, `dotnet build` and `dotnet test` for `server/`.
