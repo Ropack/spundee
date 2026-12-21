@@ -32,6 +32,7 @@ before implementation, and each confirmed decision gets a decision record in
 | Auth | Own OAuth 2.1 / OpenID Connect server (OpenIddict), pre-registered clients only, Google sign-in, user allowlist (ADR-0021) |
 | Sync | Hand-written pull/push over drift with a server change counter (ADR-0021) |
 | Remote access | HTTPS tunnel (Tailscale Funnel, fallback Cloudflare Tunnel), fully public, every data endpoint behind OAuth (ADR-0021) |
+| Web frontend | React + TypeScript SPA (Vite) in `web/`, served by the ASP.NET server from the same origin, cookie BFF (tokens stay on the server), TanStack Router/Query/Table, Mantine, Apache ECharts ([ADR-0023](decisions/0023-web-frontend-stack.md)) |
 | Tests | flutter_test, mocktail, drift in-memory DB |
 
 ## Layout
@@ -54,6 +55,7 @@ packages/              # pure-Dart packages (no Flutter), part of the pub worksp
   spundee_api/         # generated Dart client of the server API (ADR-0021, TREK-111)
 tool/                  # scripts; tool/ledger.cmd runs the ledger CLI, tool/invest.cmd the invest CLI
 server/                # ASP.NET Core backend (.NET solution), ADR-0021
+web/                   # web frontend for browsing backend data (React + TypeScript, Vite), ADR-0023
 ```
 
 Pure-Dart packages under `packages/` are members of the pub workspace declared in the root
