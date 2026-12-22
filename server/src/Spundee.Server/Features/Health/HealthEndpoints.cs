@@ -26,6 +26,8 @@ internal static class HealthEndpoints
             (await health.CheckHealthAsync(ct)).Status == HealthStatus.Unhealthy
                 ? Results.StatusCode(StatusCodes.Status503ServiceUnavailable)
                 : Results.Ok())
+            // The only data-free endpoint open without a token (ADR-0021).
+            .AllowAnonymous()
             .WithTags("Health")
             .WithName("GetHealth")
             .WithSummary("200 when the server can open its database, 503 otherwise.")

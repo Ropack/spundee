@@ -27,6 +27,7 @@ public sealed class OpenApiTests
 
         using var response = await client.GetAsync(path, TestContext.Current.CancellationToken);
 
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        // Not mapped; the fallback authorization policy answers any unmapped path with 401.
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 }
