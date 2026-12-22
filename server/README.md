@@ -3,7 +3,7 @@
 ASP.NET Core server (C#, .NET 10 LTS) decided in
 [ADR-0021](../docs/decisions/0021-backend-and-sync.md). It runs on the owner's Windows PC as a
 Windows service and can later run as a Linux container. This is the skeleton (TREK-107) plus
-the secret store (TREK-109): no authentication yet (TREK-26), no tunnel (TREK-108), no data
+the secret store (TREK-109) and backups (TREK-110): no authentication yet (TREK-26), no tunnel (TREK-108), no data
 endpoints. Keep it on `localhost` until both exist.
 
 ## Layout
@@ -23,6 +23,7 @@ server/
     Blobs/                     IBlobStore and the SHA-256 keyed folder store
     Jobs/                      Quartz.NET with the persistent store (no jobs yet)
     Secrets/                   Data Protection setup, ISecretStore, the secrets pipe and command
+    Backups/                   nightly snapshot job, encryption, rotation, restore and the backup command
     Features/<Feature>/        minimal API endpoints grouped by feature (Health so far)
   tests/Spundee.Server.Tests/  xUnit v3, WebApplicationFactory against a temporary SQLite file
 ```
@@ -63,6 +64,11 @@ registry key, written by `deploy/set-service-setting.ps1`, so a publish never ov
 | `Spundee:DataProtection:CertificatePasswordFile` | none | File holding the PKCS#12 password (a mounted secret). |
 | `Spundee:DataProtection:PreviousCertificateFiles:<n>` | none | Earlier certificates as files. |
 | `Spundee:Secrets:OwnerSid` | none | Windows: SID of the user allowed to run `secrets set` (set by `install-service.ps1`). |
+| `Spundee:Backup:TargetPath` | `<data folder>\backups` | Backup folder (see *Backups*). |
+| `Spundee:Backup:PublicKeyFile` | none | Backup public key (PEM); when set, every backup file is encrypted to it. |
+| `Spundee:Backup:Enabled` | `true` | The nightly job. |
+| `Spundee:Backup:Schedule` | `0 30 2 * * ?` | Quartz cron expression, server local time (02:30). |
+| `Spundee:Backup:KeepDaily` / `KeepWeekly` / `KeepMonthly` | 14 / 8 / 12 | Rotation. |
 | `Spundee:Secrets:PipeName` | `spundee-server-secrets` | Name of the local secrets pipe. The command reads `Spundee__Secrets__PipeName` from its environment. |
 
 Outside Development the server refuses to start without a Data Protection certificate. In
@@ -278,3 +284,128 @@ the certificate scripts (against the current user's store). These need the real 
 3. **Restore with the PFX export.** On a second machine (or a VM), restore as above and check
    that a secret set before is still used by the server (once a job reads one), or that the
    service log shows no Data Protection decryption errors after start.
+
+## Backups
+
+Decision: [ADR-0024](../docs/decisions/0024-server-backups.md). A Quartz job writes a snapshot
+every night at 02:30 into the backup folder, and once five minutes after the server starts when
+the newest snapshot is older than 12 hours (a night the PC was off). After sleep or hibernation
+a missed night runs at wake-up.
+
+A snapshot holds:
+
+- the database, copied with `VACUUM INTO` (one read transaction: consistent while the server
+  writes; never a file copy of the WAL database);
+- the Data Protection key ring (`keys/*.xml`; each key is itself encrypted with the certificate);
+- the list of attachments. Attachments are stored once in the backup folder's `blobs/` and shared
+  by all snapshots, so each night copies only new ones.
+
+```
+<backup folder>/
+  spundee-backup.json             encrypted or not, key id
+  snapshots/20261222T013000Z/     manifest.json[.enc], objects.txt, spundee.db[.enc], keys/
+  blobs/<2 hex>/<name>            attachments
+```
+
+Rotation keeps the newest snapshot of each of the last 14 days, 8 ISO weeks and 12 months
+(UTC), and deletes attachment copies that no kept snapshot lists. A run that fails is logged as
+an error in the event log; the next night tries again.
+
+The default folder is `backups` inside the data folder: same disk, so it protects against
+mistakes and corruption, **not against a disk failure**. Point it at a second disk or a synced
+cloud folder (owner steps below).
+
+### Encryption
+
+When `Spundee:Backup:PublicKeyFile` is set, every file the backup writes (database, key ring,
+manifest, attachments) is encrypted to the owner's RSA-4096 backup key: a new AES-256-GCM key per
+file, wrapped with RSA-OAEP-SHA256, content in authenticated 64 KiB chunks. The server holds
+only the public key; the password-protected private key stays with you and is needed only to
+restore. Attachment files are named by a hash of the public key and the attachment's SHA-256,
+so the folder does not show which known files it holds. Unencrypted are only `objects.txt`
+(those names), `spundee-backup.json` and the folder names (snapshot times).
+
+Plaintext never touches the backup folder: the database copy is made in `<data folder>\backup-tmp`
+and encrypted from there. A folder that once received an encrypted backup refuses a plain one,
+so a lost setting cannot leak plaintext into the cloud.
+
+**Use encryption for any cloud-synced folder.** Keep the private key, its password and the PFX
+export of the Data Protection certificate **outside the backup folder** (for example the files on
+a USB stick and the passwords in your password manager). The backup warns in the event log when
+it sees a `.pfx`, `.p12` or `*private*` file in the folder.
+
+### Owner steps: choose the backup folder
+
+In an elevated PowerShell, from the repository root:
+
+```powershell
+# 1. Create the backup key (asks for a new password twice). Not in the backup folder.
+& "$env:ProgramFiles\Spundee\Server\Spundee.Server.exe" backup keygen --out E:\spundee-keys
+
+# 2a. A second disk (encryption optional but recommended):
+.\server\deploy\set-backup-target.ps1 -Path F:\SpundeeBackup -PublicKeyFile E:\spundee-keys\spundee-backup-public.pem
+
+# 2b. Or a cloud-synced folder: encryption required; let your own account (the sync client) read it.
+.\server\deploy\set-backup-target.ps1 -Path "$env:USERPROFILE\OneDrive\SpundeeBackup" `
+    -PublicKeyFile E:\spundee-keys\spundee-backup-public.pem `
+    -ReaderSid ([Security.Principal.WindowsIdentity]::GetCurrent().User.Value)
+
+# 3. Apply and take the first snapshot now.
+Restart-Service SpundeeServer
+& "$env:ProgramFiles\Spundee\Server\Spundee.Server.exe" backup run --target F:\SpundeeBackup --public-key "$env:ProgramData\spundee\server\backup-public.pem"
+```
+
+The script locks the folder down like the data folder (SYSTEM, Administrators, the service
+account) and stores the two service settings. For a cloud folder, mark it "Always keep on this
+device", so the sync client never replaces files with placeholders. Move
+`spundee-backup-private.pem` off the PC's disks into safe keeping after step 1.
+
+`backup run` takes a snapshot on demand (it ignores the 12-hour rule). It runs as you, not as the
+service, so run it elevated (the data folder is Administrators-only) and give `--target` and
+`--public-key` (it does not read the service's registry settings; without `--target` it writes to
+`<data folder>\backups`). Without `--public-key` it refuses a folder holding encrypted backups.
+
+### Restore
+
+Restore writes into an **empty** data folder and checks everything: the database's SHA-256 and
+`PRAGMA integrity_check`, every table's row count against the manifest, every attachment's
+SHA-256. Give a snapshot folder, or the backup folder for its newest snapshot.
+
+```powershell
+Stop-Service SpundeeServer
+Rename-Item "$env:ProgramData\spundee\server" server.old       # keep the old data until checked
+& "$env:ProgramFiles\Spundee\Server\Spundee.Server.exe" backup restore F:\SpundeeBackup `
+    --data "$env:ProgramData\spundee\server" --private-key E:\spundee-keys\spundee-backup-private.pem
+.\server\deploy\set-data-acl.ps1 -DataDir "$env:ProgramData\spundee\server" -Account 'NT SERVICE\SpundeeServer'
+Copy-Item "$env:ProgramData\spundee\server.old\backup-public.pem" "$env:ProgramData\spundee\server\" -ErrorAction SilentlyContinue
+Start-Service SpundeeServer
+Invoke-WebRequest http://localhost:5080/health -UseBasicParsing
+```
+
+The secrets in the restored database decrypt only with the Data Protection certificate that
+protected the key ring. On the same PC it is still in the store. On another machine install it
+from the PFX export first (*Secrets*, *Restore on another machine*). Without the export the data
+restores, but the secrets are lost and you set them again with `secrets set`.
+
+### Restore drill (every 6 months)
+
+On another machine or a VM with the .NET 10 SDK, so you know the backup, the keys and the
+passwords all work before you need them:
+
+1. Copy the newest snapshot folder and the whole `blobs/` folder of the backup (keep the
+   `snapshots/<name>` and `blobs/` layout side by side), the backup private key and the PFX
+   export(s).
+2. Build the server: `dotnet publish server\src\Spundee.Server -c Release -o C:\spundee-drill`.
+3. Restore, in an elevated PowerShell, into the default data folder (empty on that machine):
+   `C:\spundee-drill\Spundee.Server.exe backup restore <copy>\snapshots\<name> --data "$env:ProgramData\spundee\server" --private-key <key>`.
+   It prints the row count of every table; compare them with what you expect.
+4. Install with the certificate: `.\server\deploy\install-service.ps1 -ImportPfxPath <export>`
+   (plus `import-dataprotection-certificate.ps1` for any later export). It locks the data folder
+   down and starts the service; check that `/health` answers 200 and the event log shows no Data
+   Protection decryption errors.
+5. Afterwards remove the service (`uninstall-service.ps1`), the data folder, the copied keys and
+   the certificate from `LocalMachine\My`.
+
+CI runs the same round trip on every change (`BackupTests`): a snapshot while another connection
+writes, restore, compare counts and attachment hashes, and read a secret back through a server
+started on the restored folder.
