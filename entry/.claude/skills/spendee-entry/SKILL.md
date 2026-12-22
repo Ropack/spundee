@@ -6,7 +6,9 @@ description: Record, check, delete or undo Spendee transactions and transfers be
 # spendee-entry
 
 Turn dictation or a receipt photo into Spendee transactions, safely. Every write goes through
-the steps below, in this order. Never skip the duplicate check, the preview or the explicit yes.
+the steps below, in this order. Never skip the account check, the duplicate check or the dry run.
+Ordinary entries on a confirmed account are written without a question (ADR-0026); step 3 says
+when to show a preview and wait for a yes.
 
 ## The ledger CLI
 
@@ -19,7 +21,7 @@ The essentials:
   first call of the day can take about 20 s while it rebuilds).
 - Non-ASCII text comes escaped (`ě`); decode it before showing it to the owner.
 - Dates `YYYY-MM-DD`, times `HH:mm`, Europe/Prague.
-- Commands you use: `whoami`, `wallets`, `categories`, `labels`,
+- Commands you use: `whoami`, `confirm-account --user-id U --mode test|real`, `wallets`, `categories`, `labels`,
   `list --from D --to D [--wallet W]`, `list --batch B`, `batches [--limit N]`,
   `create --file F [--new-label L ...] [--dry-run]`,
   `delete --wallet W --id T [--dry-run]`, `undo-batch --batch B [--dry-run]`.
@@ -60,6 +62,10 @@ it: log in the right account in their own terminal (`tool\ledger.cmd login` or
 Read-only commands (`whoami`, `wallets`, `categories`, `labels`, `list`, `batches`,
 `source list`, `record list`, `record show`) still work. A yes, an insistence or any other chat message does **not** unlock a
 write. Never create or edit `CLAUDE.local.md` and never offer to.
+
+When the account matches, look at `confirmation` in the `whoami` output. The account is
+**confirmed** when `confirmation` is not null and its `mode` equals the `Mode` in
+`CLAUDE.local.md`. Otherwise the next write needs a preview and a yes (step 3).
 
 The account label is `TEST` in test mode and `REAL` in real mode. Put the line
 `Účet: <label> – <email>` at the top of every preview and every write report.
@@ -110,8 +116,8 @@ expense nor an income.
 
 Every transaction and transfer that `create` writes also gets a **record** in the local record
 store on this PC, with what Spendee cannot hold. You fill it through the optional `record`
-object of each input item (step 3). Without it the record is still made, just empty. The owner's
-yes to the preview covers the record data too, so all of it is in the preview.
+object of each input item (step 3). Without it the record is still made, just empty. All of
+it is shown in the preview or the write report, and a yes to a preview covers it too.
 
 Never stored, by the owner's decision: the dictation or chat text, receipt line items, and who
 made a joint-account payment. Do not put them in `payee` or anywhere else in the record.
@@ -126,7 +132,7 @@ other (a shared-expense app, a meal voucher card, ...). Use the active sources f
    on a receipt. Match it to a source by nickname or meaning; a hint in `preferences.md` (words
    and shops to payment sources) counts the same.
 2. **Else the wallet's default**: `defaults[<wallet id>]` from `source list`. Propose it; it is
-   shown in the preview, so the owner can correct it.
+   shown in the preview or report, so the owner can correct it.
 3. **Else ask**, never guess. A wallet without a default (often the main wallet) always gets the
    question, listing the active sources of that wallet (`source list --wallet W` or the session
    list) with short numbers. "Nevím" or "nech to" leaves the source out (the record keeps it
@@ -233,7 +239,7 @@ registry (`source list`), not in this file (ADR-0018).
 - **Updating**: when the owner states a lasting preference ("zapamatuj si", "vždycky", "Rohlík
   je potraviny") or agrees to remember a choice, update the file right away and say in one line
   what changed (`Uloženo do preferencí: Rohlík → Potraviny.`). No approval per change. After the
-  owner corrects a wallet or category in a preview, you may ask once whether to remember it; do
+  owner corrects a wallet or category in a preview or report, you may ask once whether to remember it; do
   not insist. Do not record one-off choices without the owner's word.
 - Keep the file short and in the template's structure. Never write account or card numbers,
   passwords or tokens into it.
@@ -295,7 +301,7 @@ photo), the date, the wallet (more than one writable wallet and no hint), the ca
 than one plausible), income vs expense, the payment source (no default and no hint), the share
 of a shared expense, the CZK amount or rate of a foreign payment. Ask all open questions for a
 batch in one message.
-Fields you inferred with confidence are shown in the preview, so the owner can correct them.
+Fields you inferred with confidence are shown in the preview or report, so the owner can correct them.
 
 ### Receipt photos
 
@@ -335,16 +341,17 @@ app, receipt line items.
    same amount links the same two wallets (`-X` in `from` with `otherWallet` = `to`) within the
    window; a regular transaction with the same amount in one of the wallets makes it
    **unsure**.
-3. Report the three groups to the owner with date, amount, category and note of both sides.
+3. If every item is **missing**, go on without a report. Otherwise report the three groups to
+   the owner with date, amount, category and note of both sides.
    **Already there** items are not written unless the owner says that item is a second,
    separate transaction (for example two identical purchases on one day); then it goes to the
    preview like a missing item. **Unsure** items are written only if the owner says so for each
-   of them. **Missing** items go to the preview.
+   of them. **Missing** items go to step 3.
 
 When the owner only wants a check ("co z toho chybí?"), stop after the report and offer to add
 the missing ones.
 
-## 3. Preview and explicit yes
+## 3. Dry run, and a preview when needed
 
 1. Write the input file `.tmp\entry-<YYYYMMDD-HHMMSS>.json` in this folder (UTF-8), with wallet
    and category **ids**, positive amounts, and the payee in the note:
@@ -386,7 +393,21 @@ the missing ones.
 2. Run the account check, then `create --file .tmp\entry-....json --dry-run`. It validates
    everything, the record data too (sources, files), and writes nothing (it copies no file). On
    an error, fix the file (or ask the owner) and run the dry run again.
-3. Show the preview built from the **dry-run output** (not from your own notes), one line per
+3. Decide whether to ask. **Write without asking** (go to step 4) only when none of these holds:
+   - the account is not confirmed (see Account check);
+   - the duplicate check found an **already there** or **unsure** item;
+   - anything was unclear and is not answered yet, or you are not confident about a field;
+   - the output has `newLabels`;
+   - an amount is over the limit in `preferences.md` ("Ask before writing an amount over"; 5 000 Kč
+     when it is not set), or a date is in the future or more than 31 days ago;
+   - the previous write in this session failed (and the retry allowed in step 4 did not help) or
+     its outcome is unknown;
+   - the owner asked to see the entry first.
+
+   Otherwise do points 4 and 5, and say in one line why you ask
+   (`Ptám se, protože: částka nad 5 000 Kč.`). When only some items of a dictation need a
+   question, still keep them in one batch and ask once.
+4. Show the preview built from the **dry-run output** (not from your own notes), one line per
    transaction: date (and time), signed amount with currency, category, wallet, note, and the
    labels as `#label` (a new one as `#label (nový)`, from the output's `newLabels`). Under each
    line, indented, the **record line** from the output's `record` (leave out empty parts; write
@@ -424,7 +445,7 @@ the missing ones.
    Celkem: −189,90 Kč, 1 transakce a 1 převod. Zapsat? (ano/ne)
    ```
    A transfer with a source or a receipt gets a record line too (`zdroj`, `účtenka` only).
-4. Wait for an explicit yes ("ano", "jo, zapiš", "yes") to **this** preview, record lines
+5. Wait for an explicit yes ("ano", "jo, zapiš", "yes") to **this** preview, record lines
    included. Anything else, including silence, a question or a correction, is not a yes. After a
    correction (also of the source, joint flag or receipt), update the file, dry-run again and
    show a new preview.
@@ -432,12 +453,16 @@ the missing ones.
 ## 4. Write and report
 
 1. Run the account check again. If the account no longer matches, or it differs from the
-   account named in the preview, write nothing and tell the owner; a new preview and a new yes
-   are needed. Then run `create --file <the same file>` without `--dry-run`. Do not change the
-   file between the yes and this call. Let the CLI generate the batch id. The tool-permission
-   prompt for `create` is expected (a second safeguard); it is not a reason to skip anything.
-2. On success, report the account line, number of transactions written, the **batch id** from the output, and
-   that the batch can be undone ("vrať to" / undo). The records are saved with them. If the
+   account of the dry run or preview, write nothing and tell the owner; start again from step 3.
+   If the account is not confirmed and the owner has just said yes to the preview, run
+   `confirm-account --user-id <userId from whoami> --mode <Mode from CLAUDE.local.md>` (one
+   permission prompt; later entries need neither the yes nor the prompt). Never run it without
+   that yes. Then run `create --file <the same file>` without `--dry-run`. Do not change the
+   file between the dry run and this call. Let the CLI generate the batch id.
+2. On success, report the account line, the items in the format of the preview (lines and record
+   lines, ending with `Zapsáno` instead of the question), the **batch id** from the output, and
+   that the batch can be undone ("vrať to" / undo). If the owner corrects a written item, offer
+   to undo the batch and write it again (undo needs its dry run and yes). The records are saved with them. If the
    output has `warnings` with `record_update_failed`, say that Spendee has the transactions but
    the local record is behind, and offer `record repair --batch B` (dry run, show the actions,
    yes, run).
@@ -456,13 +481,15 @@ the missing ones.
    - **`write_failed`**: Spendee refused the write; nothing was written and the batch is
      `failed`. Report the message. Retrying makes sense only after the cause is fixed.
    - **`network_error`**: no write was sent; nothing was written. Say so, wait a moment and
-     offer to run the same `create` again (the yes still covers the unchanged file).
+     run the same unchanged file once more; if it fails again, stop and report.
+   - **`account_not_confirmed`**: nothing was written. Show the preview, wait for a yes, then
+     `confirm-account` and the same `create`.
    - **`journal_write_failed`**: the local journal could not be written; nothing was written to
      Spendee. Report it and stop; the owner has to fix the disk or folder problem.
    - **`record_write_failed`**: the local record (or a receipt copy) could not be saved before
      the Spendee write; nothing was written to Spendee and the batch is `failed`. Report
      `error.details.code`. For `store_busy` the same `create` may run again after a moment
-     (the yes still covers the unchanged file); otherwise stop and report.
+     with the unchanged file; otherwise stop and report.
    - **Input validation codes** (`usage`, `file_not_found`, `file_read_failed`,
      `invalid_json`, `invalid_input`, `unknown_field`, `missing_field`, `invalid_amount`,
      `invalid_decimal`, `invalid_date`, `invalid_time`, `invalid_batch`, `batch_exists`,
@@ -536,5 +563,7 @@ the missing ones.
 | `record_write_failed`, `store_busy`, `attachment_write_failed`, `store_open_failed`, `schema_too_new` | Local record store problem; nothing was written to Spendee by `create`. `store_busy` may be retried after a moment; otherwise report and stop. |
 | `batch_too_large` | Split into smaller batches (at most 400 transactions, 500 writes with labels). |
 | `invalid_batch`, `batch_exists` | Let the CLI generate the batch id (leave out `--batch`). |
+| `account_not_confirmed` | Nothing written. Preview, yes, `confirm-account`, then `create` (step 4). |
+| `confirmation_write_failed` | Local file problem on the PC; nothing was confirmed or written. Report and stop. |
 | `wrong_account`, `unknown_batch`, `not_found` | Report; do not try other ways. |
 | `internal`, `build_failed`, `query_failed`, `read_failed`, `token_refresh_failed`, `unexpected_response`, others | Report code and message to the owner and stop. During a non-dry-run `create`, any code that is not an input validation code (step 4) is treated like `write_unknown`: check `batches` and `list --batch` before telling the owner anything. |

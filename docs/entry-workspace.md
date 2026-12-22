@@ -7,9 +7,9 @@ need and is isolated from the app-development setup of this repository.
 
 | File | Purpose |
 |---|---|
-| `entry/CLAUDE.md` | Instructions for entry sessions: the account mode and the `Real account:` lock line (ADR-0012; `unlocked` since TREK-38), hard rules (no write without an explicit yes, ledger only through `..\tool\ledger.cmd`, no development work). |
+| `entry/CLAUDE.md` | Instructions for entry sessions: the account mode and the `Real account:` lock line (ADR-0012; `unlocked` since TREK-38), hard rules (ordinary entries on a confirmed account are written without asking, everything else needs an explicit yes, ledger only through `..\tool\ledger.cmd`, no development work). |
 | `entry/CLAUDE.local.md` | **Owner only, gitignored.** The account mode of this PC: `Mode` (`test` or `real`) and the expected accounts (`userId`, `email`). Template: `entry/CLAUDE.local.example.md`. |
-| `entry/.claude/skills/spendee-entry/SKILL.md` | The entry procedure: extract, duplicate check (±2 days, three groups), dry-run preview with the record data, explicit yes, write, batch id, undo; entry records (payment source, joint, payee, receipts, foreign currency, shared-expense apps); preferences and the guided setup. |
+| `entry/.claude/skills/spendee-entry/SKILL.md` | The entry procedure: extract, duplicate check (±2 days, three groups), dry run with the record data, preview and explicit yes when needed (ADR-0026), write, batch id, undo; entry records (payment source, joint, payee, receipts, foreign currency, shared-expense apps); preferences and the guided setup. |
 | `entry/preferences.md` | **Gitignored.** Preferences of this PC's Spendee account: default and cash wallets, words and shops to categories, words and shops to payment sources, other defaults ([Preferences](#preferences)). Template: `entry/preferences.example.md`. |
 | `entry/.claude/settings.json` | Isolation settings (below) and permissions: read-only ledger commands allowed, writes (Spendee and the local record store) always asked, `login` and `logout` denied. |
 | `entry/.tmp/` | Temporary `create` input files (gitignored). |
@@ -25,8 +25,10 @@ need and is isolated from the app-development setup of this repository.
    that session.
 3. On the first run Claude offers the guided setup of `entry/preferences.md` (see
    [Preferences](#preferences)); it can be skipped.
-4. Dictate or send a photo. Claude shows a duplicate report and a preview, writes only after an
-   explicit yes, and reports the batch id. "Vrať to" undoes the batch.
+4. Dictate or send a photo. The first write to an account shows a preview and needs a yes and one
+   permission prompt. After that Claude writes ordinary entries at once and reports the items and
+   the batch id; it asks only in the cases listed in
+   [ADR-0026](decisions/0026-confirm-account-once.md). "Vrať to" undoes the batch.
 
 ## Account mode
 
@@ -108,8 +110,7 @@ filled through the `record` object of each `create` input item:
   the app as `settlementSource`.
 - Not stored: the dictation text and receipt line items.
 
-The dry run resolves the record data, and the preview shows it under each line, so the explicit
-yes covers it. Later changes (`record attach`, `record update`, `source add|update|retire`) are
+The dry run resolves the record data, and the preview or write report shows it under each line. Later changes (`record attach`, `record update`, `source add|update|retire`) are
 local writes with their own dry run, preview and yes.
 
 ## Permissions
@@ -120,10 +121,12 @@ local writes with their own dry run, preview and yes.
 | List | Commands | Why |
 |---|---|---|
 | `allow` | `whoami`, `wallets`, `categories`, `labels`, `list`, `batches`, `record list`, `record show`, `source list` | Read-only; no prompt. |
-| `ask` | `create`, `delete`, `undo-batch`; the local writes `record attach`, `record detach`, `record update`, `record delete`, `record repair`, `source add`, `source update`, `source retire` | The tool-permission prompt is a second safeguard after the chat yes. |
+| `allow` | `create` | Ordinary entries are written without a prompt. The CLI refuses an account that is not confirmed (ADR-0026). |
+| `ask` | `confirm-account` | The owner confirms an account once; stored in `%APPDATA%\spundee\confirmed-account.json`. |
+| `ask` | `delete`, `undo-batch`; the local writes `record attach`, `record detach`, `record update`, `record delete`, `record repair`, `source add`, `source update`, `source retire` | The tool-permission prompt is a second safeguard after the chat yes. |
 | `deny` | `login`, `logout` | Only the owner logs in, in their own terminal. |
 
-The `ask` rules are explicit on purpose. Without them, a write would also prompt (it is not
+The `ask` rules are explicit on purpose. Without them, these commands would also prompt (it is not
 allowed), but a "don't ask again" click saves an `allow` rule to
 `entry/.claude/settings.local.json`, and the prompt would be gone for good. Ask rules take
 precedence over allow rules, so the prompt stays even after such a click. To remove the prompt

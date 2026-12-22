@@ -42,7 +42,7 @@ void main() {
     expect(settings['autoMemoryEnabled'], isFalse);
   });
 
-  test('ledger writes always ask and login/logout are denied in entry/', () {
+  test('ledger permissions: create runs, other writes ask, no login', () {
     // Ask rules keep the tool-permission prompt as a second safeguard even
     // after a "don't ask again" click (docs/entry-workspace.md, ADR-0012).
     final permissions =
@@ -51,7 +51,8 @@ void main() {
         (permissions[kind] as List<Object?>?) ?? const [];
 
     const writes = [
-      'create',
+      // Confirms an account for create (ADR-0026).
+      'confirm-account',
       'delete',
       'undo-batch',
       // Local writes to the record store and the payment source registry
@@ -79,12 +80,14 @@ void main() {
       );
       expect(rules('deny'), contains('Bash(../tool/ledger.cmd $command:*)'));
     }
-    // Read-only commands the skill runs at the start of every session.
+    // Commands without a prompt: read-only ones and create.
     for (final command in [
       'wallets',
       'categories',
       'labels',
       'source list',
+      // Refused by the CLI on an account that is not confirmed (ADR-0026).
+      'create',
       'record list',
       'record show',
     ]) {

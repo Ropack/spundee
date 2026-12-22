@@ -22,6 +22,7 @@
       "PowerShell(..\\tool\\ledger.cmd record list:*)",
       "PowerShell(..\\tool\\ledger.cmd record show:*)",
       "PowerShell(..\\tool\\ledger.cmd source list:*)",
+      "PowerShell(..\\tool\\ledger.cmd create:*)",
       "Bash(../tool/ledger.cmd wallets:*)",
       "Bash(../tool/ledger.cmd categories:*)",
       "Bash(../tool/ledger.cmd labels:*)",
@@ -30,10 +31,11 @@
       "Bash(../tool/ledger.cmd whoami:*)",
       "Bash(../tool/ledger.cmd record list:*)",
       "Bash(../tool/ledger.cmd record show:*)",
-      "Bash(../tool/ledger.cmd source list:*)"
+      "Bash(../tool/ledger.cmd source list:*)",
+      "Bash(../tool/ledger.cmd create:*)"
     ],
     "ask": [
-      "PowerShell(..\\tool\\ledger.cmd create:*)",
+      "PowerShell(..\\tool\\ledger.cmd confirm-account:*)",
       "PowerShell(..\\tool\\ledger.cmd delete:*)",
       "PowerShell(..\\tool\\ledger.cmd undo-batch:*)",
       "PowerShell(..\\tool\\ledger.cmd record attach:*)",
@@ -44,7 +46,7 @@
       "PowerShell(..\\tool\\ledger.cmd source add:*)",
       "PowerShell(..\\tool\\ledger.cmd source update:*)",
       "PowerShell(..\\tool\\ledger.cmd source retire:*)",
-      "Bash(../tool/ledger.cmd create:*)",
+      "Bash(../tool/ledger.cmd confirm-account:*)",
       "Bash(../tool/ledger.cmd delete:*)",
       "Bash(../tool/ledger.cmd undo-batch:*)",
       "Bash(../tool/ledger.cmd record attach:*)",
