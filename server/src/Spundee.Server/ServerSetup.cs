@@ -1,12 +1,14 @@
 using System.Reflection;
 using System.Runtime.Versioning;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging.EventLog;
 using Spundee.Server.Blobs;
 using Spundee.Server.Configuration;
 using Spundee.Server.Data;
 using Spundee.Server.Features.Health;
 using Spundee.Server.Jobs;
+using Spundee.Server.Secrets;
 
 namespace Spundee.Server;
 
@@ -31,11 +33,21 @@ public static class ServerSetup
         services.AddSingleton(paths);
 
         services.AddDbContext<SpundeeDbContext>(options => options.UseSqlite(paths.ConnectionString));
+        services.AddScoped<ISecretStore, SecretStore>();
+        services.TryAddSingleton(TimeProvider.System);
         if (!IsGeneratingOpenApiDocument())
         {
+            services.AddSpundeeDataProtection(builder.Configuration, builder.Environment, paths);
+
             // Runs before the job scheduler starts: hosted services start in registration order.
             services.AddHostedService<DatabaseInitializer>();
             services.AddSpundeeJobs(paths);
+
+            var pipeSettings = new SecretPipeSettings();
+            builder.Configuration.GetSection(SecretPipeSettings.SectionName).Bind(pipeSettings);
+            services.AddSingleton(pipeSettings);
+            services.AddSingleton<SecretPipeListener>();
+            services.AddHostedService(sp => sp.GetRequiredService<SecretPipeListener>());
         }
 
         services.AddSingleton<IBlobStore>(new FolderBlobStore(paths.BlobDirectory));

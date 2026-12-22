@@ -8,6 +8,8 @@
     <!-- Container image: `dotnet publish /t:PublishContainer` (see server/README.md). -->
     <ContainerRepository>spundee-server</ContainerRepository>
     <ContainerFamily>noble-chiseled</ContainerFamily>
+    <!-- LibraryImport (source-generated P/Invoke) for the Windows secrets pipe. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <ItemGroup>

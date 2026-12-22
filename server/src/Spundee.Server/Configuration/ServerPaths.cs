@@ -3,7 +3,8 @@ using Microsoft.Data.Sqlite;
 namespace Spundee.Server.Configuration;
 
 /// <summary>
-/// Where the server keeps its data: the SQLite database and the attachment folder.
+/// Where the server keeps its data: the SQLite database, the attachment folder and the Data
+/// Protection key ring.
 /// </summary>
 /// <remarks>
 /// The folder comes from the <c>Spundee:DataPath</c> setting (any standard .NET configuration
@@ -19,6 +20,9 @@ public sealed record ServerPaths(string DataDirectory)
     public string DatabaseFile => Path.Combine(DataDirectory, "spundee.db");
 
     public string BlobDirectory => Path.Combine(DataDirectory, "blobs");
+
+    /// <summary>Data Protection key ring (XML files, each key encrypted with the certificate).</summary>
+    public string KeyRingDirectory => Path.Combine(DataDirectory, "keys");
 
     public string ConnectionString => new SqliteConnectionStringBuilder
     {

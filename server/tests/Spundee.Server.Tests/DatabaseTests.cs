@@ -62,7 +62,8 @@ public sealed class DatabaseTests
 
         await using var scope = second.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<SpundeeDbContext>();
-        Assert.Single(await db.Database.GetAppliedMigrationsAsync(ct));
+        Assert.Equal(db.Database.GetMigrations(), await db.Database.GetAppliedMigrationsAsync(ct));
+        Assert.Empty(await db.Database.GetPendingMigrationsAsync(ct));
     }
 
     [Fact]
