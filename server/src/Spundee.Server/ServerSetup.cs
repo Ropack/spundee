@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging.EventLog;
 using Spundee.Server.Blobs;
 using Spundee.Server.Configuration;
 using Spundee.Server.Data;
+using Spundee.Server.Exposure;
 using Spundee.Server.Features.Health;
 using Spundee.Server.Jobs;
 using Spundee.Server.Secrets;
@@ -52,6 +53,7 @@ public static class ServerSetup
 
         services.AddSingleton<IBlobStore>(new FolderBlobStore(paths.BlobDirectory));
 
+        services.AddSpundeeExposure(builder.Configuration);
         services.AddHealthFeature();
         services.AddOpenApi(options => options.AddDocumentTransformer((document, _, _) =>
         {
@@ -74,6 +76,9 @@ public static class ServerSetup
 
     public static WebApplication UseSpundeeServer(this WebApplication app)
     {
+        // First: forwarded headers from the tunnel, HSTS, security headers, request log.
+        app.UseSpundeeExposure();
+
         if (app.Environment.IsDevelopment())
         {
             // The OpenAPI document and Swagger UI are off in production (ADR-0021). The
@@ -81,6 +86,8 @@ public static class ServerSetup
             app.MapOpenApi();
             app.UseSwaggerUI(options => options.SwaggerEndpoint("/openapi/v1.json", "Spundee server"));
         }
+
+        app.UseSpundeeRateLimiting();
 
         app.MapHealthEndpoints();
 

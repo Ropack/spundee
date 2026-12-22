@@ -27,6 +27,15 @@ public sealed class ConfigurationTests
     }
 
     [Fact]
+    public void Shipped_allowed_hosts_are_loopback_names_only()
+    {
+        // The public name is machine-specific; it is added as a service setting (TREK-108).
+        var hosts = ShippedSettings()["AllowedHosts"]!.Split(';');
+
+        Assert.Equal(["localhost", "127.0.0.1", "[::1]"], hosts);
+    }
+
+    [Fact]
     public void Request_body_size_is_limited()
     {
         var limit = ShippedSettings().GetValue<long?>("Kestrel:Limits:MaxRequestBodySize");
