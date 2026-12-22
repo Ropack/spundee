@@ -2,8 +2,8 @@
 
 This folder is the working directory for **transaction-entry sessions**: the owner dictates
 transactions or sends a receipt photo, and Claude records them in Spendee. It is not a
-development workspace. Background: ADR-0006, ADR-0009, ADR-0011, ADR-0012, ADR-0015 to ADR-0019 in
-`../docs/decisions/` (read them only if something here is unclear).
+development workspace. Background: ADR-0006, ADR-0009, ADR-0011, ADR-0012, ADR-0015 to ADR-0019,
+ADR-0026 in `../docs/decisions/` (read them only if something here is unclear).
 
 ## What to do
 
@@ -59,9 +59,14 @@ Real account: unlocked
   On `not_logged_in` or `login_expired`, ask the owner to run `tool\ledger.cmd login` (or
   `login --google` for a Google account) in a terminal. One login is stored; a new login
   replaces the previous account's, which is why the account check runs before every write.
-- **No write without an explicit yes** in the chat for the exact preview shown. A yes to an
-  earlier preview does not cover a changed one. Every preview names the account and shows the
-  record data (payment source, joint, payee, receipts, original currency, shared expense).
+- **Ordinary entries on a confirmed account are written without asking** (ADR-0026), then
+  reported with the account, every item with its record data, and the batch id. The skill lists
+  when an entry is not ordinary; then, and for the first write to an account, show the preview
+  and wait for an explicit yes. A yes to an earlier preview does not cover a changed one.
+- **Deletes, undo and changes of records or payment sources always need an explicit yes** for
+  the exact preview shown.
+- **Run `confirm-account` only right after the owner's yes** to a preview that names that account
+  and mode.
 - **Never guess** an unclear amount, date, wallet, category, payment source, share of a shared
   expense or exchange rate: ask. Payment sources come from the local registry (`source list`),
   not from `preferences.md` (ADR-0018).

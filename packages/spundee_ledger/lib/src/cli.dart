@@ -12,6 +12,7 @@ import 'package:http/http.dart' as http;
 import 'package:spundee_records/spundee_records.dart';
 
 import 'batch_journal.dart';
+import 'confirmed_account.dart';
 import 'ledger.dart';
 import 'local_time.dart';
 import 'money.dart';
@@ -72,6 +73,7 @@ class LedgerCli {
   LedgerCli({
     required this.backend,
     required this.journal,
+    required this.confirmedAccount,
     required this.io,
     required this.out,
     required this.openRecords,
@@ -84,6 +86,9 @@ class LedgerCli {
 
   final LedgerBackend backend;
   final BatchJournal journal;
+
+  /// The account the owner confirmed for `create` (ADR-0026).
+  final ConfirmedAccountStore confirmedAccount;
   final CliIo io;
   final void Function(String line) out;
 
@@ -119,6 +124,7 @@ class LedgerCli {
         'login' => _login(args),
         'logout' => _logout(args),
         'whoami' => _whoami(args),
+        'confirm-account' => _confirmAccount(args),
         'wallets' => _wallets(args),
         'categories' => _categories(args),
         'labels' => _labels(args),
@@ -255,11 +261,53 @@ class LedgerCli {
 
   Future<Map<String, Object?>> _whoami(List<String> args) async {
     _noRest(ArgParser().parse(args));
-    final ledger = await backend.open();
+    final account = await (await backend.open()).account();
+    final confirmed = await confirmedAccount.read();
     return {
-      'account': (await ledger.account()).toJson(),
+      'account': account.toJson(),
       'tokenStore': backend.tokenLocation,
+      // Null when `create` would refuse to write to this account.
+      'confirmation': confirmed != null && confirmed.covers(account)
+          ? {
+              'mode': confirmed.mode,
+              'confirmedAt': confirmed.confirmedAt.toUtc().toIso8601String(),
+            }
+          : null,
     };
+  }
+
+  /// Remembers the signed-in account as confirmed by the owner, so `create`
+  /// may write to it (ADR-0026). The caller names the account it showed to
+  /// the owner; a login switched in the meantime is refused.
+  Future<Map<String, Object?>> _confirmAccount(List<String> args) async {
+    final r =
+        (ArgParser()
+              ..addOption('user-id')
+              ..addOption('mode', allowed: ['test', 'real']))
+            .parse(args);
+    _noRest(r);
+    final userId = r.option('user-id');
+    final mode = r.option('mode');
+    if (userId == null || mode == null) {
+      throw _UsageException(
+        'confirm-account needs --user-id <id> and --mode test|real.',
+      );
+    }
+    final account = await (await backend.open()).account();
+    if (account.userId != userId) {
+      throw LedgerException(
+        'wrong_account',
+        'The signed-in account is not "$userId"; nothing was confirmed.',
+      );
+    }
+    final confirmed = ConfirmedAccount(
+      userId: account.userId,
+      email: account.email,
+      mode: mode,
+      confirmedAt: _clock().toUtc(),
+    );
+    await confirmedAccount.write(confirmed);
+    return {'confirmed': confirmed.toJson()};
   }
 
   Future<Map<String, Object?>> _wallets(List<String> args) async {
@@ -423,7 +471,8 @@ class LedgerCli {
     // Every created transaction gets an entry record (ADR-0011, ADR-0019);
     // the record data is checked in the dry run too.
     final store = openRecords();
-    final userId = (await ledger.account()).userId;
+    final account = await ledger.account();
+    final userId = account.userId;
     final now = _clock().toUtc();
     EntryRecord draft(_Item item, _RecordInput? recordInput) => _entryRecord(
       item,
@@ -469,6 +518,16 @@ class LedgerCli {
     final renderedNewLabels = [for (final l in newLabels) l.name];
     final warnings = <Map<String, Object?>>[];
     if (!dryRun) {
+      final confirmed = await confirmedAccount.read();
+      if (confirmed == null || !confirmed.covers(account)) {
+        throw LedgerException(
+          'account_not_confirmed',
+          'The owner has not confirmed writing to this account; nothing was '
+              'written. Show the preview, and after their yes run '
+              '`confirm-account`.',
+          details: account.toJson(),
+        );
+      }
       // Journal first (pending), so a write with an unknown outcome can
       // still be checked and undone; ids are generated on the client. The
       // journal keeps the transactions without the record data (ADR-0019).
@@ -1356,6 +1415,10 @@ ledger <command> [options] [--pretty]
                                     Google web session (see README)
   logout                            forget the stored login
   whoami                            show the signed-in account
+  confirm-account --user-id U --mode test|real
+                                    remember that the owner confirmed writing
+                                    to the signed-in account (needed once
+                                    before create)
   wallets                           list wallets
   categories [--all]                list active (or all) categories
   labels                            list labels (tags)

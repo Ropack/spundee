@@ -19,6 +19,9 @@ Future<void> main(List<String> arguments) async {
     journal: FileBatchJournal(
       Directory('$home${Platform.pathSeparator}batches'),
     ),
+    confirmedAccount: FileConfirmedAccountStore(
+      File('$home${Platform.pathSeparator}confirmed-account.json'),
+    ),
     io: CliIo(
       environment: Platform.environment,
       readFile: _readFile,

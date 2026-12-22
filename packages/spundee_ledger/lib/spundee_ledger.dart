@@ -4,6 +4,7 @@ library;
 
 export 'src/batch_journal.dart';
 export 'src/cli.dart' show LedgerBackend;
+export 'src/confirmed_account.dart';
 export 'src/ledger.dart';
 export 'src/local_time.dart';
 export 'src/money.dart';
