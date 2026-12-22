@@ -3,10 +3,12 @@ using System.Runtime.Versioning;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging.EventLog;
+using Spundee.Server.Auth;
 using Spundee.Server.Blobs;
 using Spundee.Server.Configuration;
 using Spundee.Server.Data;
 using Spundee.Server.Exposure;
+using Spundee.Server.Features.Account;
 using Spundee.Server.Features.Health;
 using Spundee.Server.Jobs;
 using Spundee.Server.Secrets;
@@ -51,6 +53,9 @@ public static class ServerSetup
             services.AddHostedService(sp => sp.GetRequiredService<SecretPipeListener>());
         }
 
+        // After the database initializer: the auth initializer reads the secret store at start.
+        services.AddSpundeeAuth(builder.Configuration, builder.Environment, IsGeneratingOpenApiDocument());
+
         services.AddSingleton<IBlobStore>(new FolderBlobStore(paths.BlobDirectory));
 
         services.AddSpundeeExposure(builder.Configuration);
@@ -83,13 +88,18 @@ public static class ServerSetup
         {
             // The OpenAPI document and Swagger UI are off in production (ADR-0021). The
             // document is also written at build time to server/openapi/.
-            app.MapOpenApi();
+            app.MapOpenApi().AllowAnonymous();
             app.UseSwaggerUI(options => options.SwaggerEndpoint("/openapi/v1.json", "Spundee server"));
         }
 
+        // Before authentication: OpenIddict answers token, revocation and discovery requests,
+        // and the Google handler its callback, inside the authentication step.
         app.UseSpundeeRateLimiting();
 
+        // From here on every endpoint requires a token unless it allows anonymous access.
+        app.UseSpundeeAuth();
         app.MapHealthEndpoints();
+        app.MapAccountEndpoints();
 
         return app;
     }

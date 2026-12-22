@@ -57,3 +57,4 @@ Not needed for local implementation details that are easy to change and affect o
 | [0020](0020-trading212-import-cli.md) | Local read-only Trading 212 import CLI before the backend | Accepted |
 | [0021](0021-backend-and-sync.md) | Backend on the home PC: ASP.NET Core with SQLite, HTTPS tunnel with OAuth, hand-written sync | Accepted |
 | [0023](0023-web-frontend-stack.md) | Web frontend in React with TypeScript, served by the ASP.NET server behind a cookie BFF | Accepted |
+| [0025](0025-sign-in-implementation.md) | Sign-in implementation: Google through the ASP.NET Core handler, server-made keys, one audience per resource | Proposed |

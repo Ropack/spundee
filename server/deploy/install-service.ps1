@@ -19,6 +19,9 @@
       new-dataprotection-certificate.ps1: it asks for a PFX export password and writes the
       export to -PfxPath (asked when not given). Keep that file and its password outside the
       backup folder. Restore on another machine: -ImportPfxPath imports an earlier export instead.
+    - Stores the OAuth issuer, the server's public origin (service setting
+      Spundee__Auth__Issuer), when -Issuer is given; the first install needs it, because the
+      server does not start without one (server/README.md, Sign-in).
     - Registers the "SpundeeServer" event log source, starts the service and checks
       http://localhost:5080/health.
 
@@ -27,7 +30,7 @@
 
 .EXAMPLE
     # In an elevated PowerShell, from the repository root:
-    .\server\deploy\install-service.ps1
+    .\server\deploy\install-service.ps1 -Issuer https://pc.tailnet.ts.net
 #>
 [CmdletBinding()]
 param(
@@ -39,7 +42,10 @@ param(
     # Restore: install the certificate from this earlier PFX export instead of creating one.
     [string]$ImportPfxPath,
     # The Windows user allowed to run "Spundee.Server.exe secrets set"; default: whoever runs this.
-    [string]$OwnerSid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    [string]$OwnerSid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value,
+    # The server's public origin (OAuth issuer), for example https://pc.tailnet.ts.net. Needed on
+    # the first install; later runs keep the stored value unless a new one is given.
+    [string]$Issuer
 )
 
 $ErrorActionPreference = 'Stop'
@@ -49,6 +55,12 @@ $project = Join-Path $PSScriptRoot '..\src\Spundee.Server\Spundee.Server.csproj'
 $exe = Join-Path $InstallDir 'Spundee.Server.exe'
 
 $existing = Get-Service -Name $serviceName -ErrorAction SilentlyContinue
+
+# Check before changing anything: the server does not start without an OAuth issuer.
+$storedSettings = @((Get-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Services\$serviceName" -Name Environment -ErrorAction SilentlyContinue).Environment)
+if (-not $Issuer -and -not ($storedSettings | Where-Object { $_ -like 'Spundee__Auth__Issuer=*' })) {
+    throw 'No OAuth issuer is set. Run this script with -Issuer https://<your public name> (see server/README.md, Sign-in).'
+}
 if ($existing -and $existing.Status -ne 'Stopped') {
     Write-Host "Stopping $serviceName..."
     Stop-Service -Name $serviceName
@@ -77,6 +89,11 @@ if ($LASTEXITCODE -ne 0) { throw "sc.exe failure failed with exit code $LASTEXIT
 
 # The owner who may set secrets over the local pipe.
 & (Join-Path $PSScriptRoot 'set-service-setting.ps1') -Name 'Spundee__Secrets__OwnerSid' -Value $OwnerSid -ServiceName $serviceName
+
+# The OAuth issuer (public origin); the server refuses to start without it.
+if ($Issuer) {
+    & (Join-Path $PSScriptRoot 'set-service-setting.ps1') -Name 'Spundee__Auth__Issuer' -Value $Issuer -ServiceName $serviceName
+}
 
 # The Data Protection certificate, once (renewal: new-dataprotection-certificate.ps1 -Renew).
 $serviceKey = "HKLM:\SYSTEM\CurrentControlSet\Services\$serviceName"

@@ -2,10 +2,10 @@
 
 ASP.NET Core server (C#, .NET 10 LTS) decided in
 [ADR-0021](../docs/decisions/0021-backend-and-sync.md). It runs on the owner's Windows PC as a
-Windows service and can later run as a Linux container. This is the skeleton (TREK-107) plus
-the secret store (TREK-109) and the tunnel hardening (TREK-108): no authentication yet (TREK-26),
-no data endpoints. Keep the tunnel off until authentication exists. Publishing on the internet
-(Tailscale Funnel, Cloudflare Tunnel fallback), the off switch, patching and redeploying:
+Windows service and can later run as a Linux container. So far: the skeleton (TREK-107), the
+secret store (TREK-109), the tunnel hardening (TREK-108) and sign-in (TREK-26, see *Sign-in*).
+No data endpoints yet. Publishing on the internet (Tailscale Funnel, Cloudflare Tunnel
+fallback), the off switch, patching and redeploying:
 [docs/server-exposure.md](../docs/server-exposure.md).
 
 ## Layout
@@ -25,8 +25,9 @@ server/
     Blobs/                     IBlobStore and the SHA-256 keyed folder store
     Jobs/                      Quartz.NET with the persistent store (no jobs yet)
     Secrets/                   Data Protection setup, ISecretStore, the secrets pipe and command
+    Auth/                      OpenIddict OAuth server, Google sign-in, allow-list, clients
     Exposure/                  forwarded headers, HSTS and security headers, rate limits, request log
-    Features/<Feature>/        minimal API endpoints grouped by feature (Health so far)
+    Features/<Feature>/        minimal API endpoints grouped by feature (Health, Account)
   tests/Spundee.Server.Tests/  xUnit v3, WebApplicationFactory against a temporary SQLite file
 ```
 
@@ -69,11 +70,144 @@ registry key, written by `deploy/set-service-setting.ps1`, so a publish never ov
 | `Spundee:DataProtection:PreviousCertificateFiles:<n>` | none | Earlier certificates as files. |
 | `Spundee:Secrets:OwnerSid` | none | Windows: SID of the user allowed to run `secrets set` (set by `install-service.ps1`). |
 | `Spundee:Secrets:PipeName` | `spundee-server-secrets` | Name of the local secrets pipe. The command reads `Spundee__Secrets__PipeName` from its environment. |
+| `Spundee:Auth:Issuer` | none (`http://localhost:5080` in Development) | **Required.** The public origin, for example `https://pc.tailnet.ts.net`: the OAuth issuer and the base of the resources `/api` and `/mcp`. See *Sign-in*. |
+| `Spundee:Auth:GoogleClientId` | none | Client id of the Google Cloud OAuth client. Without it (or without the secret `google.client-secret`) every sign-in is refused. |
+| `Spundee:Auth:AllowedGoogleSubjects:<n>` | none | Google account subjects allowed to sign in (the owner and the partner). |
+| `Spundee:Auth:Clients:<client id>` | see `appsettings.json` | The pre-registered OAuth clients. |
+| `Spundee:Auth:AccessTokenLifetime`, `Spundee:Auth:RefreshTokenLifetime` | `00:15:00`, `30.00:00:00` | Token lifetimes. |
 
 Outside Development the server refuses to start without a Data Protection certificate. In
 Development without one the key ring is stored unencrypted (Data Protection logs a warning).
 
-`GET /health` answers 200 with an empty body when the database opens, 503 otherwise.
+`GET /health` answers 200 with an empty body when the database opens, 503 otherwise. Apart from
+the OAuth endpoints it is the only path that works without a token; every other path, including
+one that does not exist, answers 401 without an access token for the app API.
+
+## Sign-in
+
+The server is its own OAuth 2.1 / OpenID Connect authorization server (OpenIddict, ADR-0021;
+details in [ADR-0025](../docs/decisions/0025-sign-in-implementation.md)). People sign in with
+Google; only the Google accounts on the allow-list are accepted, matched on the account's
+stable subject (`sub`) with a verified e-mail address, never on the e-mail address alone.
+
+### Endpoints
+
+| Path | What |
+|---|---|
+| `/.well-known/openid-configuration`, `/.well-known/oauth-authorization-server` | Server metadata (the same document) |
+| `/.well-known/jwks` | Public token signing key |
+| `/connect/authorize` | Authorization (code flow, PKCE `S256` required, `plain` refused) |
+| `/connect/token` | Code exchange and refresh (refresh tokens rotate; reusing a used one revokes the chain) |
+| `/connect/revoke` | Sign-out: revoke a refresh or access token |
+| `/signin-google` | Google's redirect back to the server |
+| `/.well-known/oauth-protected-resource/mcp` | Protected resource metadata of `/mcp` (RFC 9728) |
+| `/api/me` | The signed-in user (needs an app API token) |
+
+Clients are pre-registered in `appsettings.json` (`Spundee:Auth:Clients`); there is no dynamic
+client registration. At every start the server makes its registrations match that list and
+deletes any other (with its tokens).
+
+| Client id | Type | Resource | Redirect URIs |
+|---|---|---|---|
+| `spundee-app` | public | `api` | `cz.ropack.spundee:/oauth2redirect` (Android, iOS), `http://127.0.0.1/oauth2redirect` (Windows, any port) |
+| `spundee-cli` | public | `api` | `http://127.0.0.1/callback` (any port) |
+| `spundee-web` | confidential (the server's own BFF, TREK-106) | `api` | `<issuer>/bff/signin-oidc` |
+| `claude-ai` | public | `mcp` | `https://claude.ai/api/mcp/auth_callback` |
+| `claude-code` | public | `mcp` | `http://localhost/callback`, `http://127.0.0.1/callback` (any port) |
+
+A loopback redirect registered without a port matches any port (RFC 8252). Each resource is its
+own token audience: `<issuer>/api` and `<issuer>/mcp`. A client asks for one with the scope `api`
+or `mcp`, or with the resource indicator (RFC 8707). A token for `/mcp` gets 401 on the app API.
+Access tokens last 15 minutes and are checked against the token table, so a revoked one stops
+working at once. Refresh tokens last 30 days from their last use.
+
+The token signing and encryption keys (`oauth.signing-key`, `oauth.encryption-key`) and the
+BFF's client secret (`oauth.client-secret.spundee-web`) are created by the server on its first
+start and kept in the secret store. Only the Google client secret is yours to set.
+
+Outside Development the OAuth endpoints require HTTPS as the server sees the request. Behind
+the tunnel that comes from the forwarded headers (TREK-108); without them every OAuth request
+gets 400.
+
+### Owner setup
+
+Do these once, after the tunnel gives the server its public name (TREK-108). `<public name>`
+below is that name, for example `pc.tailnet.ts.net`.
+
+1. **Issuer.** In an elevated PowerShell, from the repository root:
+
+   ```powershell
+   .\server\deploy\set-service-setting.ps1 -Name Spundee__Auth__Issuer -Value https://<public name>
+   ```
+
+   `install-service.ps1 -Issuer https://<public name>` does the same; the install refuses to run
+   without an issuer, because the server does not start without one. Changing the issuer later
+   makes every client sign in again.
+
+2. **Google Cloud OAuth client.** In the [Google Cloud console](https://console.cloud.google.com/):
+   1. Create a project (for example "Spundee").
+   2. *Google Auth Platform*, *Branding*: app name "Spundee", your e-mail address as support and
+      developer contact. *Audience*: user type **External**; leave the publishing status on
+      **Testing** and add your and your partner's Google accounts as **test users** (only they
+      can then reach the consent screen). *Data access*: the scopes `openid`, `email` and
+      `profile` (no sensitive scopes, so no verification).
+   3. *Clients*, *Create client*: type **Web application**, name "Spundee server".
+      **Authorized redirect URI**: `https://<public name>/signin-google`. Add
+      `http://localhost:5080/signin-google` too if you want to sign in against `dotnet run`.
+      No JavaScript origins.
+   4. Store the **client id** (not secret) as a service setting:
+
+      ```powershell
+      .\server\deploy\set-service-setting.ps1 -Name Spundee__Auth__GoogleClientId -Value <client id>.apps.googleusercontent.com
+      ```
+
+   5. Store the **client secret** through the secret store (hidden prompt, in your own console):
+
+      ```powershell
+      & "$env:ProgramFiles\Spundee\Server\Spundee.Server.exe" secrets set google.client-secret
+      ```
+
+      Never put it in a setting, a file or the repository.
+
+3. **Restart** the service (`Restart-Service SpundeeServer`). The server reads the Google client
+   secret at start, so restart after every change to it.
+
+4. **Allow-list.** Google does not show an account's subject anywhere convenient, so let the
+   server tell you: sign in once with each account (for example from the app or from Claude).
+   The server refuses each attempt and logs a warning in the Windows Application event log,
+   source `SpundeeServer`: *Sign-in refused for Google subject 1234... (email_verified: True):
+   not on the allow-list.* Sign in with one account at a time, so you know whose subject is
+   whose. Then:
+
+   ```powershell
+   .\server\deploy\set-service-setting.ps1 -Name Spundee__Auth__AllowedGoogleSubjects__0 -Value <your subject>
+   .\server\deploy\set-service-setting.ps1 -Name Spundee__Auth__AllowedGoogleSubjects__1 -Value <partner's subject>
+   Restart-Service SpundeeServer
+   ```
+
+   The subjects are not secret, but they identify your Google accounts: keep them out of the
+   repository. Removing a subject ends that account's access at its next token refresh (an
+   access token already issued still works for up to 15 minutes).
+
+5. **claude.ai connector** (when `/mcp` exists, TREK-71): in claude.ai, add a custom connector
+   with the URL `https://<public name>/mcp` and, in its advanced settings, the OAuth client id
+   `claude-ai` without a client secret.
+
+In Development (`dotnet run`) the issuer is `http://localhost:5080`. Set the Google client id as
+an environment variable (`Spundee__Auth__GoogleClientId`) and the secret with
+`dotnet run --project src/Spundee.Server -- secrets set google.client-secret` while the server
+runs, then restart it.
+
+### Manual checks
+
+Tests run the whole flow against a fake Google (`tests/Spundee.Server.Tests/FakeGoogle.cs`).
+With the real Google, after the owner setup:
+
+1. Sign in from a client with an allow-listed account: it succeeds, and `GET /api/me` shows you.
+2. Sign in with another Google account (a test user that is not on the allow-list): refused with
+   `access_denied`, and the event log shows its subject.
+3. `https://<public name>/.well-known/oauth-protected-resource/mcp` names
+   `https://<public name>/mcp` as `resource` and `https://<public name>/` as authorization server.
 
 ## Database and migrations
 
@@ -91,7 +225,8 @@ dotnet ef migrations add <Name> -p src/Spundee.Server -o Data/Migrations
 The scripts need an elevated PowerShell and the .NET 10 SDK. Run them from the repository root.
 
 ```powershell
-.\server\deploy\install-service.ps1        # install, or update after a code change
+.\server\deploy\install-service.ps1 -Issuer https://<public name>   # first install (see Sign-in)
+.\server\deploy\install-service.ps1        # update after a code change (keeps the issuer)
 .\server\deploy\uninstall-service.ps1      # remove the service, keep the data
 ```
 

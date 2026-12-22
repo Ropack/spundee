@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -306,6 +307,11 @@ public sealed class ExposureTests
 
     private sealed class TestConnectionFilter : IStartupFilter
     {
+        private static readonly Endpoint AnonymousProbe = new(
+            requestDelegate: null,
+            new EndpointMetadataCollection(new AllowAnonymousAttribute()),
+            "Test probe");
+
         public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
         {
             app.Use((context, nextMiddleware) =>
@@ -314,6 +320,14 @@ public sealed class ExposureTests
                 {
                     context.Connection.RemoteIpAddress = IPAddress.Parse(remoteIp.ToString());
                     context.Request.Headers.Remove(RemoteIpHeader);
+                }
+
+                // The probes below have no endpoint of the server, so its fallback authorization
+                // policy (TREK-26) would answer 401: mark them anonymous. Routing keeps an
+                // endpoint that is already set.
+                if (context.Request.Path.StartsWithSegments("/test"))
+                {
+                    context.SetEndpoint(AnonymousProbe);
                 }
 
                 return nextMiddleware(context);
@@ -329,6 +343,12 @@ public sealed class ExposureTests
                 context.Connection.RemoteIpAddress?.ToString()))));
             app.Map("/test/sign-in", signIn =>
             {
+                // Let this branch's own routing find its endpoint and rate limiting policy.
+                signIn.Use((context, nextMiddleware) =>
+                {
+                    context.SetEndpoint(null);
+                    return nextMiddleware(context);
+                });
                 signIn.UseRouting();
                 signIn.UseRateLimiter();
                 signIn.UseEndpoints(endpoints => endpoints

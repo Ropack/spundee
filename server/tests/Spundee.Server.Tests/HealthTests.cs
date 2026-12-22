@@ -18,13 +18,14 @@ public sealed class HealthTests
     }
 
     [Fact]
-    public async Task Unknown_path_returns_not_found()
+    public async Task Unknown_path_without_a_token_returns_unauthorized()
     {
         await using var factory = new SpundeeServerFactory();
         using var client = factory.CreateClient();
 
         using var response = await client.GetAsync("/", TestContext.Current.CancellationToken);
 
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        // The fallback authorization policy covers paths without an endpoint: nothing is revealed.
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 }
