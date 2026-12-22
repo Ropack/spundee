@@ -238,6 +238,60 @@ public sealed class BackupTests : IDisposable
     }
 
     [Fact]
+    public async Task Restore_with_a_key_refuses_a_plain_snapshot()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var paths = await NewDataAsync();
+        var writer = new BackupWriter(paths, TimeProvider.System, NullLogger<BackupWriter>.Instance);
+        using var key = RSA.Create(2048);
+        // A plain snapshot dropped into the folder by someone without the key.
+        var plain = (await writer.CreateAsync(Path.Combine(root, "planted"), null, new BackupSettings(), force: true, ct)).SnapshotDirectory!;
+
+        await Assert.ThrowsAsync<InvalidDataException>(
+            () => BackupRestorer.RestoreAsync(plain, Path.Combine(root, "restored"), key, ct));
+        Assert.False(File.Exists(Path.Combine(root, "restored", "spundee.db")));
+    }
+
+    [Fact]
+    public async Task Restore_detects_a_changed_key_ring_file_and_cleans_up_for_a_retry()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var paths = await NewDataAsync();
+        Directory.CreateDirectory(paths.KeyRingDirectory);
+        await File.WriteAllTextAsync(Path.Combine(paths.KeyRingDirectory, "key-1.xml"), "<key/>", ct);
+        await new FolderBlobStore(paths.BlobDirectory).PutAsync(new MemoryStream("receipt"u8.ToArray()), ct);
+        var writer = new BackupWriter(paths, TimeProvider.System, NullLogger<BackupWriter>.Instance);
+        var snapshot = (await writer.CreateAsync(Path.Combine(root, "target"), null, new BackupSettings(), force: true, ct)).SnapshotDirectory!;
+        var copy = Path.Combine(snapshot, BackupLayout.KeysFolder, "key-1.xml");
+        await File.WriteAllTextAsync(copy, "<key evil=\"1\"/>", ct);
+        var restored = Path.Combine(root, "restored");
+
+        await Assert.ThrowsAsync<InvalidDataException>(() => BackupRestorer.RestoreAsync(snapshot, restored, null, ct));
+        Assert.Empty(Directory.EnumerateFileSystemEntries(restored));
+
+        await File.WriteAllTextAsync(copy, "<key/>", ct);
+        var result = await BackupRestorer.RestoreAsync(snapshot, restored, null, ct);
+        Assert.Equal(1, result.Blobs);
+        Assert.Equal("<key/>", await File.ReadAllTextAsync(Path.Combine(restored, "keys", "key-1.xml"), ct));
+    }
+
+    [Fact]
+    public async Task Restarting_the_server_keeps_one_set_of_backup_triggers()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var data = Path.Combine(root, "server");
+        for (var start = 0; start < 2; start++)
+        {
+            await using var factory = new SpundeeServerFactory(dataDirectory: data, keepData: true);
+            using var client = factory.CreateClient();
+            var scheduler = await factory.Services.GetRequiredService<ISchedulerFactory>().GetScheduler(ct);
+            var triggers = await scheduler.GetTriggersOfJob(BackupJob.Key, ct);
+            Assert.Equal(2, triggers.Count);
+            Assert.Single(triggers, t => t is ICronTrigger);
+        }
+    }
+
+    [Fact]
     public async Task Commands_create_a_key_back_up_and_restore()
     {
         var ct = TestContext.Current.CancellationToken;

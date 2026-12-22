@@ -67,17 +67,75 @@ public static class BackupRestorer
             throw new InvalidOperationException("The snapshot is encrypted; the backup private key is needed.");
         }
 
-        var key = encrypted ? privateKey : null;
-        var manifest = await ReadManifestAsync(snapshotDirectory, key, cancellationToken);
-        Directory.CreateDirectory(paths.DataDirectory);
+        // A given key means the backup is expected to be encrypted to it: a plain snapshot in an
+        // encrypted backup folder may have been planted by someone who can write the folder.
+        if (!encrypted && privateKey is not null)
+        {
+            throw new InvalidDataException(
+                "The snapshot is not encrypted, but a private key was given. Refusing it: backups encrypted to that key " +
+                "are never plain. Restore it without --private-key only if you know the folder held plain backups.");
+        }
+
+        var manifest = await ReadManifestAsync(snapshotDirectory, privateKey, cancellationToken);
+        if (manifest.Encrypted != encrypted
+            || (privateKey is not null && manifest.KeyId != BackupEncryption.KeyId(privateKey))
+            || (privateKey is null && manifest.KeyId is not null))
+        {
+            throw new InvalidDataException("The manifest's encryption and key id do not match the snapshot and the given key.");
+        }
+
+        var keyRingFolderExisted = Directory.Exists(paths.KeyRingDirectory);
+        var blobFolderExisted = Directory.Exists(paths.BlobDirectory);
+        var restoring = paths.DatabaseFile + ".restoring";
+        var temp = Path.Combine(paths.DataDirectory, "restore-tmp");
+        try
+        {
+            Directory.CreateDirectory(paths.DataDirectory);
+            return await RestoreCheckedAsync(snapshotDirectory, paths, privateKey, manifest, restoring, temp, cancellationToken);
+        }
+        catch
+        {
+            // Leave the folder as empty as it was, so a retry is not refused.
+            DeleteIfExists(restoring);
+            DeleteFolder(temp);
+            if (!blobFolderExisted)
+            {
+                DeleteFolder(paths.BlobDirectory);
+            }
+            else
+            {
+                EmptyFolder(paths.BlobDirectory);
+            }
+
+            if (!keyRingFolderExisted)
+            {
+                DeleteFolder(paths.KeyRingDirectory);
+            }
+            else
+            {
+                EmptyFolder(paths.KeyRingDirectory);
+            }
+
+            throw;
+        }
+    }
+
+    private static async Task<RestoreResult> RestoreCheckedAsync(
+        string snapshotDirectory,
+        ServerPaths paths,
+        RSA? key,
+        BackupManifest manifest,
+        string restoring,
+        string temp,
+        CancellationToken cancellationToken)
+    {
+        var suffix = key is null ? string.Empty : BackupLayout.EncryptedSuffix;
 
         // Database: written under a temporary name, renamed after every check passed.
-        var restoring = paths.DatabaseFile + ".restoring";
-        var (dbSha, _) = await ReadFileAsync(
+        var (dbSha, dbSize) = await ReadFileAsync(
             Path.Combine(snapshotDirectory, manifest.Database.Name), restoring, key, cancellationToken);
-        if (dbSha != manifest.Database.Sha256)
+        if (dbSha != manifest.Database.Sha256 || dbSize != manifest.Database.SizeBytes)
         {
-            File.Delete(restoring);
             throw new InvalidDataException("The restored database does not match the SHA-256 in the manifest.");
         }
 
@@ -86,38 +144,31 @@ public static class BackupRestorer
         if (!counts.OrderBy(c => c.Key, StringComparer.Ordinal).SequenceEqual(
             manifest.TableRowCounts.OrderBy(c => c.Key, StringComparer.Ordinal)))
         {
-            File.Delete(restoring);
             throw new InvalidDataException("The restored database's row counts differ from the manifest.");
         }
 
         // Attachments: through the blob store, which hashes the content again.
         var blobStore = new FolderBlobStore(paths.BlobDirectory);
         var blobSource = Path.GetFullPath(Path.Combine(snapshotDirectory, "..", "..", BackupLayout.BlobsFolder));
-        var temp = Path.Combine(paths.DataDirectory, "restore-tmp");
         Directory.CreateDirectory(temp);
-        try
+        foreach (var blob in manifest.Blobs)
         {
-            foreach (var blob in manifest.Blobs)
+            var plain = Path.Combine(temp, blob.Sha256);
+            await ReadFileAsync(Path.Combine(blobSource, blob.StoredPath), plain, key, cancellationToken);
+            BlobInfo stored;
+            await using (var input = File.OpenRead(plain))
             {
-                var plain = Path.Combine(temp, blob.Sha256);
-                await ReadFileAsync(Path.Combine(blobSource, blob.StoredPath), plain, key, cancellationToken);
-                BlobInfo stored;
-                await using (var input = File.OpenRead(plain))
-                {
-                    stored = await blobStore.PutAsync(input, cancellationToken);
-                }
+                stored = await blobStore.PutAsync(input, cancellationToken);
+            }
 
-                File.Delete(plain);
-                if (stored.Sha256 != blob.Sha256 || stored.SizeBytes != blob.SizeBytes)
-                {
-                    throw new InvalidDataException($"The attachment {blob.Sha256} does not match its hash after restore.");
-                }
+            File.Delete(plain);
+            if (stored.Sha256 != blob.Sha256 || stored.SizeBytes != blob.SizeBytes)
+            {
+                throw new InvalidDataException($"The attachment {blob.Sha256} does not match its hash after restore.");
             }
         }
-        finally
-        {
-            Directory.Delete(temp, recursive: true);
-        }
+
+        Directory.Delete(temp, recursive: true);
 
         // Key ring: readable only with the Data Protection certificate (server/README.md, Secrets).
         if (manifest.KeyRingFiles.Count > 0)
@@ -127,21 +178,50 @@ public static class BackupRestorer
 
         foreach (var file in manifest.KeyRingFiles)
         {
-            if (Path.GetFileName(file) != file)
-            {
-                throw new InvalidDataException($"Invalid key ring file name {file} in the manifest.");
-            }
-
-            var suffix = encrypted ? BackupLayout.EncryptedSuffix : string.Empty;
-            await ReadFileAsync(
-                Path.Combine(snapshotDirectory, BackupLayout.KeysFolder, file + suffix),
-                Path.Combine(paths.KeyRingDirectory, file),
+            var (sha256, size) = await ReadFileAsync(
+                Path.Combine(snapshotDirectory, BackupLayout.KeysFolder, file.Name + suffix),
+                Path.Combine(paths.KeyRingDirectory, file.Name),
                 key,
                 cancellationToken);
+            if (sha256 != file.Sha256 || size != file.SizeBytes)
+            {
+                throw new InvalidDataException($"The key ring file {file.Name} does not match the SHA-256 in the manifest.");
+            }
         }
 
         File.Move(restoring, paths.DatabaseFile);
         return new RestoreResult(snapshotDirectory, manifest, counts, manifest.Blobs.Count, manifest.KeyRingFiles.Count);
+    }
+
+    private static void DeleteIfExists(string file)
+    {
+        if (File.Exists(file))
+        {
+            File.Delete(file);
+        }
+    }
+
+    private static void DeleteFolder(string folder)
+    {
+        if (Directory.Exists(folder))
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    private static void EmptyFolder(string folder)
+    {
+        foreach (var entry in Directory.EnumerateFileSystemEntries(folder).ToList())
+        {
+            if (Directory.Exists(entry))
+            {
+                Directory.Delete(entry, recursive: true);
+            }
+            else
+            {
+                File.Delete(entry);
+            }
+        }
     }
 
     public static async Task<BackupManifest> ReadManifestAsync(
@@ -168,7 +248,9 @@ public static class BackupRestorer
         }
 
         if (Path.GetFileName(manifest.Database.Name) != manifest.Database.Name
-            || manifest.Blobs.Any(b => !IsSafeStoredPath(b.StoredPath) || !IsSha256(b.Sha256)))
+            || manifest.Blobs.Any(b => !IsSafeStoredPath(b.StoredPath) || !IsSha256(b.Sha256))
+            || manifest.KeyRingFiles.Any(k => Path.GetFileName(k.Name) != k.Name
+                || !k.Name.EndsWith(".xml", StringComparison.OrdinalIgnoreCase) || !IsSha256(k.Sha256)))
         {
             throw new InvalidDataException("The backup manifest has invalid file names.");
         }

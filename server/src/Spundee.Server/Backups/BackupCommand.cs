@@ -98,14 +98,14 @@ internal static class BackupCommand
         RSA? privateKey = null;
         try
         {
-            if (BackupRestorer.IsEncrypted(snapshot))
+            if (BackupRestorer.IsEncrypted(snapshot) && !options.ContainsKey("--private-key"))
             {
-                if (!options.TryGetValue("--private-key", out var keyFile))
-                {
-                    await error.WriteLineAsync("The snapshot is encrypted: give --private-key <file>.");
-                    return 2;
-                }
+                await error.WriteLineAsync("The snapshot is encrypted: give --private-key <file>.");
+                return 2;
+            }
 
+            if (options.TryGetValue("--private-key", out var keyFile))
+            {
                 char[] password = [];
                 try
                 {

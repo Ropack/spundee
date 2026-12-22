@@ -53,7 +53,10 @@ public sealed partial class BackupWriter(ServerPaths paths, TimeProvider time, I
 
         var snapshots = Path.Combine(target, BackupLayout.SnapshotsFolder);
         Directory.CreateDirectory(snapshots);
-        await using var targetLock = AcquireLock(target);
+        // One backup per data folder (it shares the temp folder) and one per target.
+        Directory.CreateDirectory(DataTempFolder());
+        await using var dataLock = AcquireLock(DataTempFolder(), paths.DataDirectory);
+        await using var targetLock = AcquireLock(target, target);
 
         var now = TruncateToSeconds(time.GetUtcNow().UtcDateTime);
         var existing = ListSnapshots(snapshots);
@@ -181,12 +184,12 @@ public sealed partial class BackupWriter(ServerPaths paths, TimeProvider time, I
         }
     }
 
-    private static FileStream AcquireLock(string target)
+    private static FileStream AcquireLock(string folder, string target)
     {
         try
         {
             return new FileStream(
-                Path.Combine(target, BackupLayout.LockFile),
+                Path.Combine(folder, BackupLayout.LockFile),
                 FileMode.OpenOrCreate,
                 FileAccess.ReadWrite,
                 FileShare.None,
@@ -195,7 +198,7 @@ public sealed partial class BackupWriter(ServerPaths paths, TimeProvider time, I
         }
         catch (IOException exception)
         {
-            throw new InvalidOperationException($"Another backup into {target} is running.", exception);
+            throw new InvalidOperationException($"Another backup of {target} is running.", exception);
         }
     }
 
@@ -253,10 +256,10 @@ public sealed partial class BackupWriter(ServerPaths paths, TimeProvider time, I
             Directory.Delete(blobTemp, recursive: true);
         }
 
-        var dataTemp = DataTempFolder();
-        if (Directory.Exists(dataTemp))
+        // Left by an interrupted run; the data folder lock is held, so no other run uses them.
+        foreach (var file in Directory.EnumerateFiles(DataTempFolder(), "*.db"))
         {
-            Directory.Delete(dataTemp, recursive: true);
+            File.Delete(file);
         }
     }
 
@@ -296,9 +299,9 @@ public sealed partial class BackupWriter(ServerPaths paths, TimeProvider time, I
         }
     }
 
-    private async Task<List<string>> WriteKeyRingAsync(string partial, RSA? publicKey, CancellationToken cancellationToken)
+    private async Task<List<BackupFile>> WriteKeyRingAsync(string partial, RSA? publicKey, CancellationToken cancellationToken)
     {
-        var files = new List<string>();
+        var files = new List<BackupFile>();
         if (!Directory.Exists(paths.KeyRingDirectory))
         {
             return files;
@@ -309,8 +312,9 @@ public sealed partial class BackupWriter(ServerPaths paths, TimeProvider time, I
         foreach (var file in Directory.EnumerateFiles(paths.KeyRingDirectory, "*.xml").Order(StringComparer.Ordinal))
         {
             var fileName = Path.GetFileName(file);
-            await WriteFileAsync(OpenRead(file), Path.Combine(keys, fileName + Suffix(publicKey)), publicKey, cancellationToken);
-            files.Add(fileName);
+            var (sha256, size) = await WriteFileAsync(
+                OpenRead(file), Path.Combine(keys, fileName + Suffix(publicKey)), publicKey, cancellationToken);
+            files.Add(new BackupFile(fileName, sha256, size));
         }
 
         return files;

@@ -16,7 +16,7 @@ public sealed record BackupManifest(
     BackupFile Database,
     IReadOnlyDictionary<string, long> TableRowCounts,
     IReadOnlyList<BackupBlob> Blobs,
-    IReadOnlyList<string> KeyRingFiles)
+    IReadOnlyList<BackupFile> KeyRingFiles)
 {
     public const int CurrentFormatVersion = 1;
 

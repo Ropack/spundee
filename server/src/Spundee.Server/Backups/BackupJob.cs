@@ -30,7 +30,8 @@ internal sealed partial class BackupJob(
             await writer.CreateAsync(target, publicKey, settings, force: false, cancellationToken);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
-            or InvalidOperationException or CryptographicException or InvalidDataException)
+            or InvalidOperationException or CryptographicException or InvalidDataException
+            or Microsoft.Data.Sqlite.SqliteException or System.Text.Json.JsonException)
         {
             // Logged to the event log; the next night tries again.
             LogFailed(exception);

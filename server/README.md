@@ -325,6 +325,15 @@ restore. Attachment files are named by a hash of the public key and the attachme
 so the folder does not show which known files it holds. Unencrypted are only `objects.txt`
 (those names), `spundee-backup.json` and the folder names (snapshot times).
 
+**What the encryption protects against, and what not.** It keeps the backup confidential from
+anyone without the private key. Against tampering it helps only as far as the public key stays
+private: public-key encryption gives no sender authenticity, so anyone who has the public key
+can write files that decrypt correctly (a forged snapshot), and can compute the attachment file
+names to check whether the backup holds a file they already know. So **keep the public key out
+of the backup folder** too; it is not a secret, but it should be on the PC (the data folder) and
+with your private key, nowhere else. Restore with `--private-key` refuses a plain snapshot, and
+checks that the manifest names the given key.
+
 Plaintext never touches the backup folder: the database copy is made in `<data folder>\backup-tmp`
 and encrypted from there. A folder that once received an encrypted backup refuses a plain one,
 so a lost setting cannot leak plaintext into the cloud.
@@ -350,12 +359,13 @@ In an elevated PowerShell, from the repository root:
     -PublicKeyFile E:\spundee-keys\spundee-backup-public.pem `
     -ReaderSid ([Security.Principal.WindowsIdentity]::GetCurrent().User.Value)
 
-# 3. Apply and take the first snapshot now.
+# 3. Apply and take the first snapshot now, into the folder from step 2 (F:\SpundeeBackup or the OneDrive folder).
 Restart-Service SpundeeServer
-& "$env:ProgramFiles\Spundee\Server\Spundee.Server.exe" backup run --target F:\SpundeeBackup --public-key "$env:ProgramData\spundee\server\backup-public.pem"
+& "$env:ProgramFiles\Spundee\Server\Spundee.Server.exe" backup run --target <folder from step 2> --public-key "$env:ProgramData\spundee\server\backup-public.pem"
 ```
 
-The script locks the folder down like the data folder (SYSTEM, Administrators, the service
+Use a **new, empty folder**: the script removes inherited access but keeps access entries
+already set directly on an existing folder. The script locks the folder down like the data folder (SYSTEM, Administrators, the service
 account) and stores the two service settings. For a cloud folder, mark it "Always keep on this
 device", so the sync client never replaces files with placeholders. Move
 `spundee-backup-private.pem` off the PC's disks into safe keeping after step 1.
@@ -368,8 +378,9 @@ service, so run it elevated (the data folder is Administrators-only) and give `-
 ### Restore
 
 Restore writes into an **empty** data folder and checks everything: the database's SHA-256 and
-`PRAGMA integrity_check`, every table's row count against the manifest, every attachment's
-SHA-256. Give a snapshot folder, or the backup folder for its newest snapshot.
+`PRAGMA integrity_check`, every table's row count against the manifest, every attachment's and
+key ring file's SHA-256. When a check fails it removes what it wrote, so the folder is empty
+again for a retry (for example from an older snapshot). Give a snapshot folder, or the backup folder for its newest snapshot.
 
 ```powershell
 Stop-Service SpundeeServer

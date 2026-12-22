@@ -58,7 +58,8 @@ export (TREK-109).
 - **Snapshot**: `VACUUM INTO` a file in the private data folder, then copy or encrypt it into
   `snapshots/.partial-<UTC time>/`, with the key ring files and a manifest (database SHA-256,
   row count of every table, attachments, key ring files); the folder is renamed to
-  `snapshots/<yyyyMMddTHHmmssZ>` when complete. Attachments are listed after the database
+  `snapshots/<yyyyMMddTHHmmssZ>` when complete. The manifest holds the SHA-256 and size of the
+  database and of every key ring file. Attachments are listed after the database
   snapshot, so every attachment the snapshot refers to is included; each new one is copied once
   into `blobs/` and checked against its hash.
 - **Encryption** when `Spundee:Backup:PublicKeyFile` is set: per file a random AES-256 key,
@@ -82,7 +83,9 @@ export (TREK-109).
   months, and always the newest; then delete attachment copies no kept snapshot lists.
 - **Restore**: `Spundee.Server backup restore <snapshot|backup folder> --data <empty folder>
   [--private-key <file>]` checks the database hash, `PRAGMA integrity_check`, the row counts and
-  every attachment hash. CI runs a snapshot-while-writing, restore and secret-read round trip.
+  every attachment and key ring file hash, and removes what it wrote when a check fails. With a
+  private key it refuses a plain snapshot and a manifest that names another key (a planted
+  plain snapshot must not restore as if genuine). CI runs a snapshot-while-writing, restore and secret-read round trip.
   The owner's restore drill is in `server/README.md`.
 
 ## Consequences
@@ -95,3 +98,10 @@ export (TREK-109).
   later version. Revisit when the server moves to hosting (an S3-compatible target, ADR-0021).
 - Snapshot times and the number of attachments are visible in a cloud folder; contents and
   attachment hashes are not.
+- Public-key encryption gives confidentiality, not sender authenticity: anyone with the public
+  key can write encrypted files that restore as genuine, and can compute the stored names of
+  attachments they know, to test whether the backup holds them. Both hold only while the public
+  key stays private in practice, so it is kept on the PC and with the private key, never in the
+  backup folder. Signing the manifest with a server-held key was not chosen: a server
+  compromise would expose that key as well, and the threat is someone who can write the cloud
+  folder only.
