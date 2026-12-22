@@ -54,7 +54,8 @@ given by **id or by name** (case-insensitive, must be unique; only active catego
 | `login [--email E]` | **Owner only**, in a terminal. Signs in with email and password, stores the refresh token. `account`, `tokenStore`, `replacedPreviousLogin` |
 | `login --google` | **Owner only**, in a terminal. Google accounts: stores the pasted refresh token of a web session (see [Google accounts](#google-accounts)). Same result as `login`. |
 | `logout` | Forgets the stored login. |
-| `whoami` | `account: {userId, email, signInProvider}`, `tokenStore`. `signInProvider` is `password` or `google.com`. |
+| `whoami` | `account: {userId, email, signInProvider}`, `tokenStore`. `signInProvider` is `password` or `google.com`. `confirmation: {mode, confirmedAt}`, or `null` when `create` would refuse this account (see [Confirmed account](#confirmed-account)). |
+| `confirm-account --user-id U --mode test\|real` | `confirmed: {userId, email, mode, confirmedAt}`. Remembers that the owner confirmed writing to the signed-in account. |
 | `wallets` | `wallets: [{id, name, currency, type, status, writable}]` |
 | `categories [--all]` | `categories: [{id, name, type: expense\|income, state, color, image}]`; active only unless `--all` |
 | `labels` | `labels: [{id, name}]`, sorted by name. Spendee calls tags labels. |
@@ -254,6 +255,19 @@ New labels, transactions and their label links are written in the same commit, l
 app (at most 500 writes in all, otherwise `batch_too_large`). `delete` and `undo-batch` delete
 the transactions' label links in the same commit as the transactions; they never delete a
 label, also not one the batch created.
+
+### Confirmed account
+
+`create` writes only to an account the owner has confirmed once
+([ADR-0026](../../docs/decisions/0026-confirm-account-once.md)); otherwise it fails with
+`account_not_confirmed` before anything is written. A dry run works without the confirmation.
+`confirm-account` refuses with `wrong_account` when `--user-id` is not the signed-in account.
+
+One confirmation is stored, in `%APPDATA%\spundee\confirmed-account.json`; confirming another
+account replaces it. It holds until then, also across a new `login` of the same account. A
+missing or unreadable file means not confirmed. `mode` is only reported back by `whoami`, so the
+caller can notice a change; the CLI does not know the mode of the PC. `delete`, `undo-batch` and
+the local commands do not check the confirmation.
 
 ### Batches
 
@@ -481,7 +495,7 @@ always deleted together (see [Transfers](#transfers)).
 `unknown_label`, `ambiguous_label`, `invalid_label`, `invalid_transfer`, `currency_mismatch`,
 `unpaired_transfer`,
 `wallet_read_only`, `not_found`, `unsafe_delete`, `unknown_batch`, `wrong_account`,
-`journal_write_failed`, `journal_corrupt`, `batch_too_large`,
+`account_not_confirmed` (nothing written), `confirmation_write_failed`, `journal_write_failed`, `journal_corrupt`, `batch_too_large`,
 `unknown_currency`, `invalid_decimal`, `read_failed`, `query_failed`, `write_failed`
 (refused, nothing written), `write_unknown` (outcome unknown, see Batches),
 `token_refresh_failed`,
@@ -557,5 +571,5 @@ The CLI checks the token with a refresh, completes the Spendee login if needed a
 rotated token. There is no environment-variable or file input for it. A pasted ID token
 (`eyJ...`) or a value with spaces is refused with `invalid_refresh_token`; a revoked or
 incomplete token with `login_failed`. Neither changes the stored login.
-- `SPUNDEE_LEDGER_HOME` overrides the `%APPDATA%\spundee` directory (token, journal and record
-  store).
+- `SPUNDEE_LEDGER_HOME` overrides the `%APPDATA%\spundee` directory (token, confirmed account,
+  journal and record store).

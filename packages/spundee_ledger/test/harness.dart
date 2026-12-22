@@ -21,6 +21,7 @@ class Harness {
     cli = LedgerCli(
       backend: SpendeeBackend(fake.client, store),
       journal: journal,
+      confirmedAccount: confirmedAccount,
       io: CliIo(
         environment: env,
         readFile: (path) async => files[path] ?? (throw StateError(path)),
@@ -44,6 +45,16 @@ class Harness {
   final fake = FakeSpendee();
   DateTime now = DateTime.utc(2026, 11, 30, 19, 5, 7);
   final journal = MemoryBatchJournal();
+
+  /// The fake email account is confirmed, so `create` may write.
+  final confirmedAccount = MemoryConfirmedAccountStore(
+    ConfirmedAccount(
+      userId: 'user-1',
+      email: 'test@example.com',
+      mode: 'test',
+      confirmedAt: DateTime.utc(2026, 11),
+    ),
+  );
   final records = MemoryRecordStore(clock: () => DateTime.utc(2030, 2, 1, 10));
   var recordsOpened = 0;
 

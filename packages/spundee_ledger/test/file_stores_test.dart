@@ -13,6 +13,26 @@ void main() {
   Matcher throwsCode(String code) =>
       throwsA(isA<LedgerException>().having((e) => e.code, 'code', code));
 
+  group('FileConfirmedAccountStore', () {
+    test('round-trips the account; unreadable means not confirmed', () async {
+      final file = File('${dir.path}/home/confirmed-account.json');
+      final store = FileConfirmedAccountStore(file);
+      expect(await store.read(), isNull);
+      final account = ConfirmedAccount(
+        userId: 'user-1',
+        email: 'test@example.com',
+        mode: 'real',
+        confirmedAt: DateTime.utc(2026, 12, 22),
+      );
+      await store.write(account);
+      expect((await store.read())!.toJson(), account.toJson());
+      for (final broken in ['{', '[]', '{"userId": "user-1"}']) {
+        file.writeAsStringSync(broken);
+        expect(await store.read(), isNull, reason: broken);
+      }
+    });
+  });
+
   group('FileBatchJournal', () {
     BatchRecord record(String batch) => BatchRecord(
       batch: batch,
