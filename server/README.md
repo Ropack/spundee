@@ -3,8 +3,10 @@
 ASP.NET Core server (C#, .NET 10 LTS) decided in
 [ADR-0021](../docs/decisions/0021-backend-and-sync.md). It runs on the owner's Windows PC as a
 Windows service and can later run as a Linux container. This is the skeleton (TREK-107) plus
-the secret store (TREK-109) and backups (TREK-110): no authentication yet (TREK-26), no tunnel (TREK-108), no data
-endpoints. Keep it on `localhost` until both exist.
+the secret store (TREK-109), the tunnel hardening (TREK-108) and backups (TREK-110): no
+authentication yet (TREK-26), no data endpoints. Keep the tunnel off until authentication exists.
+Publishing on the internet (Tailscale Funnel, Cloudflare Tunnel fallback), the off switch,
+patching and redeploying: [docs/server-exposure.md](../docs/server-exposure.md).
 
 ## Layout
 
@@ -24,6 +26,7 @@ server/
     Jobs/                      Quartz.NET with the persistent store (no jobs yet)
     Secrets/                   Data Protection setup, ISecretStore, the secrets pipe and command
     Backups/                   nightly snapshot job, encryption, rotation, restore and the backup command
+    Exposure/                  forwarded headers, HSTS and security headers, rate limits, request log
     Features/<Feature>/        minimal API endpoints grouped by feature (Health so far)
   tests/Spundee.Server.Tests/  xUnit v3, WebApplicationFactory against a temporary SQLite file
 ```
@@ -56,6 +59,8 @@ registry key, written by `deploy/set-service-setting.ps1`, so a publish never ov
 |---|---|---|
 | `Spundee:DataPath` | `%PROGRAMDATA%\spundee\server` on Windows, `/var/lib/spundee` elsewhere | Folder with `spundee.db` (SQLite, WAL) and `blobs/` (attachments by SHA-256). A relative path is resolved against the content root. |
 | `Kestrel:Endpoints:Http:Url` | `http://localhost:5080` | Listen address. Loopback only; the tunnel (TREK-108) forwards to it. |
+| `AllowedHosts` | `localhost;127.0.0.1;[::1]` (`*` in Development) | Host names served; others get 400. Add the public tunnel name as a service setting. |
+| `Spundee:Exposure:*` | see [server-exposure.md](../docs/server-exposure.md) | Client address header (`X-Forwarded-For` or `CF-Connecting-IP`), extra trusted proxies, rate limits. |
 | `Kestrel:Limits:MaxRequestBodySize` | 1 MiB | Largest request body. Attachment uploads will raise it per endpoint. |
 | `Spundee:DataProtection:CertificateThumbprint` | none | Current key ring certificate in the Windows store (set by the certificate scripts). |
 | `Spundee:DataProtection:CertificateStoreLocation` | `LocalMachine` | Store of the thumbprints (`My` store). |
@@ -145,6 +150,10 @@ docker volume create spundee-data
 docker run --rm -v spundee-data:/var/lib/spundee busybox chown 1654:1654 /var/lib/spundee
 docker run -d --name spundee-server -p 127.0.0.1:8080:8080 -v spundee-data:/var/lib/spundee spundee-server
 ```
+
+Behind a tunnel on the host, requests reach the container from the bridge gateway, not
+loopback: add it as a trusted proxy (`-e Spundee__Exposure__KnownProxies__0=172.17.0.1`) and
+the public name to `AllowedHosts`.
 
 The `chown` is needed once: a new volume belongs to root and the image runs as `app`.
 

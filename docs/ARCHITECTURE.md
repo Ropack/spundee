@@ -86,6 +86,7 @@ Decided in [ADR-0021](decisions/0021-backend-and-sync.md):
   listens on `localhost`. An HTTPS tunnel (Tailscale Funnel, fallback Cloudflare Tunnel) makes
   it reachable from the phones and from claude.ai. Every path is public (no VPN app on the
   phones); a hybrid with the sync API on the Tailscale network stays a documented alternative.
+  Setup, off switch, forwarded headers and the runbook: [server-exposure.md](server-exposure.md).
   Every data endpoint requires an OAuth token from the server's own
   authorization server (pre-registered clients, Google sign-in, allowlist of two users).
 - SQLite through EF Core, attachments in a content-addressed folder, secrets encrypted with
