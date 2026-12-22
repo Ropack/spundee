@@ -3,6 +3,7 @@ using System.Runtime.Versioning;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging.EventLog;
+using Spundee.Server.Backups;
 using Spundee.Server.Blobs;
 using Spundee.Server.Configuration;
 using Spundee.Server.Data;
@@ -43,6 +44,7 @@ public static class ServerSetup
             // Runs before the job scheduler starts: hosted services start in registration order.
             services.AddHostedService<DatabaseInitializer>();
             services.AddSpundeeJobs(paths);
+            services.AddSpundeeBackups(builder.Configuration);
 
             var pipeSettings = new SecretPipeSettings();
             builder.Configuration.GetSection(SecretPipeSettings.SectionName).Bind(pipeSettings);
