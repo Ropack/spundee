@@ -1,5 +1,4 @@
 using System.Text.Json;
-using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.Google;
@@ -26,8 +25,6 @@ internal static class AuthSetup
     public const string ExternalScheme = "Spundee.External";
 
     public const string ExternalCookieName = "__Host-spundee-signin";
-
-    private const string RateLimiterPolicy = "SignIn";
 
     public static IServiceCollection AddSpundeeAuth(
         this IServiceCollection services,
@@ -179,23 +176,6 @@ internal static class AuthSetup
             // Every endpoint without its own authorization metadata needs an app API token.
             .SetFallbackPolicy(RequireAudience(new AuthorizationPolicyBuilder(), server.ApiResource).Build());
 
-        services.AddRateLimiter(options =>
-        {
-            options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-            options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
-                IsSignInPath(context.Request.Path)
-                    // The client address; behind the tunnel it comes from the forwarded headers (TREK-108).
-                    ? RateLimitPartition.GetFixedWindowLimiter(
-                        RateLimiterPolicy + ":" + context.Connection.RemoteIpAddress,
-                        _ => new FixedWindowRateLimiterOptions
-                        {
-                            PermitLimit = settings.SignInRequestsPerMinute,
-                            Window = TimeSpan.FromMinutes(1),
-                            QueueLimit = 0,
-                        })
-                    : RateLimitPartition.GetNoLimiter(string.Empty));
-        });
-
         if (!generatingOpenApiDocument)
         {
             services.AddHostedService<AuthInitializer>();
@@ -209,15 +189,13 @@ internal static class AuthSetup
             .RequireAuthenticatedUser()
             .AddRequirements(new AudienceRequirement(audience));
 
-    private static bool IsSignInPath(PathString path) =>
-        path.StartsWithSegments("/connect", StringComparison.OrdinalIgnoreCase)
-        || path.StartsWithSegments(AuthorizationEndpoints.GoogleCallbackPath, StringComparison.OrdinalIgnoreCase);
-
-    /// <summary>Rate limiting, authentication and authorization, then the OAuth endpoints.</summary>
+    /// <summary>
+    /// Authentication and authorization, then the OAuth endpoints. Rate limiting (TREK-108) must
+    /// run before this: OpenIddict answers token, revocation and discovery requests, and the
+    /// Google handler its callback, inside the authentication step.
+    /// </summary>
     public static WebApplication UseSpundeeAuth(this WebApplication app)
     {
-        // Before authentication: OpenIddict answers the token endpoint inside the authentication step.
-        app.UseRateLimiter();
         app.UseAuthentication();
         app.UseAuthorization();
         app.MapAuthorizationEndpoints();

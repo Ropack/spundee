@@ -39,9 +39,6 @@ public sealed class AuthSettings
     /// so a device that refreshes at least this often stays signed in.
     /// </summary>
     public TimeSpan RefreshTokenLifetime { get; set; } = TimeSpan.FromDays(30);
-
-    /// <summary>Sign-in and token requests allowed per client address and minute.</summary>
-    public int SignInRequestsPerMinute { get; set; } = 30;
 }
 
 /// <summary>One pre-registered OAuth client.</summary>

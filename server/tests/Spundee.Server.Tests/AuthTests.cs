@@ -159,6 +159,10 @@ public sealed class AuthTests
 
     [Theory]
     [InlineData("spundee-app", "https://evil.example/callback")]
+    [InlineData("spundee-app", "http://127.0.0.1:51234/other")]
+    [InlineData("spundee-app", "http://192.168.1.5:51234/oauth2redirect")]
+    [InlineData("spundee-app", "http://127.0.0.1:51234/oauth2redirect?x=1")]
+    [InlineData("spundee-cli", AppRedirectUri)]
     [InlineData("unknown-client", AppRedirectUri)]
     [InlineData("claude-ai", "https://claude.ai/api/mcp/other_callback")]
     public async Task Unregistered_client_or_redirect_uri_gets_no_redirect(string clientId, string redirectUri)
@@ -185,6 +189,19 @@ public sealed class AuthTests
         using var response = await AuthorizeAsync(browser, request);
 
         Assert.Equal("login_required", RedirectQuery(response, AppRedirectUri)["error"]);
+    }
+
+    [Fact]
+    public async Task Claude_code_signs_in_on_a_localhost_port_and_gets_an_mcp_token()
+    {
+        await using var server = new AuthTestServer();
+        using var browser = server.CreateBrowser();
+
+        var tokens = await SignInAsync(browser, "claude-code", "http://localhost:43210/callback", "mcp offline_access");
+
+        Assert.True(tokens.TryGetProperty("refresh_token", out _));
+        using var me = await GetMeAsync(browser, tokens.GetProperty("access_token").GetString());
+        Assert.Equal(HttpStatusCode.Unauthorized, me.StatusCode);
     }
 
     [Theory]
@@ -386,28 +403,6 @@ public sealed class AuthTests
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Empty(server.Google.Requests);
-    }
-
-    [Fact]
-    public async Task Sign_in_and_token_endpoints_are_rate_limited()
-    {
-        await using var server = new AuthTestServer(settings: new Dictionary<string, string>
-        {
-            ["Spundee:Auth:SignInRequestsPerMinute"] = "3",
-        });
-        using var client = server.CreateBrowser();
-
-        var statuses = new List<HttpStatusCode>();
-        for (var i = 0; i < 4; i++)
-        {
-            var (status, _) = await RefreshAsync(client, "spundee-app", "not-a-token");
-            statuses.Add(status);
-        }
-
-        Assert.Equal(HttpStatusCode.TooManyRequests, statuses[^1]);
-        Assert.DoesNotContain(HttpStatusCode.TooManyRequests, statuses.Take(3));
-        using var health = await client.GetAsync("/health", Ct);
-        Assert.Equal(HttpStatusCode.OK, health.StatusCode);
     }
 
     [Fact]
