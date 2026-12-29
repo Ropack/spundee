@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Spundee.Server.Auth;
+using Spundee.Server.Investments;
 using Spundee.Server.Secrets;
 
 namespace Spundee.Server.Data;
@@ -20,6 +21,9 @@ public sealed class SpundeeDbContext(DbContextOptions<SpundeeDbContext> options)
     {
         // OpenIddict applications, authorizations, scopes and tokens (OpenIddict* tables).
         modelBuilder.UseOpenIddict();
+
+        // Trading 212 history (invest_* tables).
+        modelBuilder.AddInvestments();
 
         modelBuilder.Entity<SpundeeUser>(user =>
         {

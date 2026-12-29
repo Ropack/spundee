@@ -265,6 +265,442 @@ namespace Spundee.Server.Data.Migrations
                     b.ToTable("users", (string)null);
                 });
 
+            modelBuilder.Entity("Spundee.Server.Investments.CashTransaction", b =>
+                {
+                    b.Property<string>("Id")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Amount")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("amount");
+
+                    b.Property<string>("ApiKey")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("api_key");
+
+                    b.Property<string>("CreatedAtUtc")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<string>("CsvId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("csv_id");
+
+                    b.Property<string>("CsvKey")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("csv_key");
+
+                    b.Property<string>("Currency")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("currency");
+
+                    b.Property<string>("MatchKey")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("match_key");
+
+                    b.Property<string>("OccurredAtUtc")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("occurred_at_utc");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("type");
+
+                    b.Property<string>("UpdatedAtUtc")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("updated_at_utc");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ApiKey")
+                        .IsUnique();
+
+                    b.HasIndex("CsvId");
+
+                    b.HasIndex("CsvKey")
+                        .IsUnique();
+
+                    b.HasIndex("MatchKey");
+
+                    b.HasIndex("OccurredAtUtc");
+
+                    b.ToTable("invest_cash_transactions", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_invest_cash_transactions_key", "api_key IS NOT NULL OR csv_key IS NOT NULL");
+                        });
+                });
+
+            modelBuilder.Entity("Spundee.Server.Investments.Dividend", b =>
+                {
+                    b.Property<string>("Id")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Amount")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("amount");
+
+                    b.Property<string>("AmountInEuro")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("amount_in_euro");
+
+                    b.Property<string>("ApiKey")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("api_key");
+
+                    b.Property<string>("CreatedAtUtc")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<string>("CsvId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("csv_id");
+
+                    b.Property<string>("CsvKey")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("csv_key");
+
+                    b.Property<string>("Currency")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("currency");
+
+                    b.Property<string>("GrossPerShare")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("gross_per_share");
+
+                    b.Property<string>("InstrumentCurrency")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("instrument_currency");
+
+                    b.Property<string>("Isin")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("isin");
+
+                    b.Property<string>("MatchKey")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("match_key");
+
+                    b.Property<string>("Name")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("name");
+
+                    b.Property<string>("PaidAtUtc")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("paid_at_utc");
+
+                    b.Property<string>("Quantity")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("quantity");
+
+                    b.Property<string>("Ticker")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("ticker");
+
+                    b.Property<string>("Type")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("type");
+
+                    b.Property<string>("UpdatedAtUtc")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("updated_at_utc");
+
+                    b.Property<string>("WithholdingTax")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("withholding_tax");
+
+                    b.Property<string>("WithholdingTaxCurrency")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("withholding_tax_currency");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ApiKey")
+                        .IsUnique();
+
+                    b.HasIndex("CsvId");
+
+                    b.HasIndex("CsvKey")
+                        .IsUnique();
+
+                    b.HasIndex("MatchKey");
+
+                    b.HasIndex("PaidAtUtc");
+
+                    b.ToTable("invest_dividends", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_invest_dividends_key", "api_key IS NOT NULL OR csv_key IS NOT NULL");
+                        });
+                });
+
+            modelBuilder.Entity("Spundee.Server.Investments.ManualSplit", b =>
+                {
+                    b.Property<string>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(36)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("id");
+
+                    b.Property<string>("CreatedAtUtc")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<string>("Day")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("day");
+
+                    b.Property<string>("Isin")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("isin");
+
+                    b.Property<string>("NewShares")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("new_shares");
+
+                    b.Property<string>("OldShares")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("old_shares");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Isin", "Day")
+                        .IsUnique();
+
+                    b.ToTable("invest_manual_splits", (string)null);
+                });
+
+            modelBuilder.Entity("Spundee.Server.Investments.RawItem", b =>
+                {
+                    b.Property<string>("Source")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("source");
+
+                    b.Property<string>("Kind")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("Key")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("key");
+
+                    b.Property<string>("FirstSeenAtUtc")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("first_seen_at_utc");
+
+                    b.Property<string>("Json")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("json");
+
+                    b.Property<string>("LastSeenAtUtc")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("last_seen_at_utc");
+
+                    b.HasKey("Source", "Kind", "Key");
+
+                    b.ToTable("invest_raw_items", (string)null);
+                });
+
+            modelBuilder.Entity("Spundee.Server.Investments.SyncState", b =>
+                {
+                    b.Property<string>("Kind")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("LastFullSyncAtUtc")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("last_full_sync_at_utc");
+
+                    b.Property<string>("LastSyncAtUtc")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("last_sync_at_utc");
+
+                    b.Property<string>("SyncStartedAtUtc")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("sync_started_at_utc");
+
+                    b.HasKey("Kind");
+
+                    b.ToTable("invest_sync_state", (string)null);
+                });
+
+            modelBuilder.Entity("Spundee.Server.Investments.Trade", b =>
+                {
+                    b.Property<string>("Id")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("id");
+
+                    b.Property<string>("AccountCurrency")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("account_currency");
+
+                    b.Property<string>("ApiKey")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("api_key");
+
+                    b.Property<string>("ApiOrderId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("api_order_id");
+
+                    b.Property<string>("CreatedAtUtc")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<string>("CsvId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("csv_id");
+
+                    b.Property<string>("CsvKey")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("csv_key");
+
+                    b.Property<string>("FillType")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("fill_type");
+
+                    b.Property<string>("FilledAtUtc")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("filled_at_utc");
+
+                    b.Property<string>("FxRate")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("fx_rate");
+
+                    b.Property<string>("InstrumentCurrency")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("instrument_currency");
+
+                    b.Property<string>("Isin")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("isin");
+
+                    b.Property<string>("MatchKey")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("match_key");
+
+                    b.Property<string>("Name")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("name");
+
+                    b.Property<string>("NetValue")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("net_value");
+
+                    b.Property<string>("OrderType")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("order_type");
+
+                    b.Property<string>("Price")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("price");
+
+                    b.Property<string>("Quantity")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("quantity");
+
+                    b.Property<string>("RealisedPnl")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("realised_pnl");
+
+                    b.Property<string>("Side")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("side");
+
+                    b.Property<string>("Ticker")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("ticker");
+
+                    b.Property<string>("UpdatedAtUtc")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("updated_at_utc");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ApiKey")
+                        .IsUnique();
+
+                    b.HasIndex("ApiOrderId");
+
+                    b.HasIndex("CsvId");
+
+                    b.HasIndex("CsvKey")
+                        .IsUnique();
+
+                    b.HasIndex("FilledAtUtc");
+
+                    b.HasIndex("Isin");
+
+                    b.HasIndex("MatchKey");
+
+                    b.ToTable("invest_trades", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_invest_trades_key", "api_key IS NOT NULL OR csv_key IS NOT NULL");
+
+                            t.HasCheckConstraint("ck_invest_trades_side", "side IN ('BUY', 'SELL')");
+                        });
+                });
+
+            modelBuilder.Entity("Spundee.Server.Investments.TradeCharge", b =>
+                {
+                    b.Property<string>("TradeId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("trade_id");
+
+                    b.Property<string>("Source")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("source");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("position");
+
+                    b.Property<string>("Amount")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("amount");
+
+                    b.Property<string>("Currency")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("currency");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("name");
+
+                    b.HasKey("TradeId", "Source", "Position");
+
+                    b.ToTable("invest_trade_charges", (string)null);
+                });
+
             modelBuilder.Entity("Spundee.Server.Secrets.StoredSecret", b =>
                 {
                     b.Property<string>("Name")
@@ -308,6 +744,15 @@ namespace Spundee.Server.Data.Migrations
                     b.Navigation("Application");
 
                     b.Navigation("Authorization");
+                });
+
+            modelBuilder.Entity("Spundee.Server.Investments.TradeCharge", b =>
+                {
+                    b.HasOne("Spundee.Server.Investments.Trade", null)
+                        .WithMany()
+                        .HasForeignKey("TradeId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("OpenIddict.EntityFrameworkCore.Models.OpenIddictEntityFrameworkCoreApplication", b =>
