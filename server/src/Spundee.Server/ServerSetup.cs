@@ -85,7 +85,15 @@ public static class ServerSetup
 
     public static WebApplication UseSpundeeServer(this WebApplication app)
     {
-        // First: forwarded headers from the tunnel, HSTS, security headers, request log.
+        // The order matters:
+        // 1. forwarded headers, so everything after them sees the client's address and scheme;
+        // 2. rate limits per client address, before anything answers a sign-in request;
+        // 3. authentication, which itself answers token, revocation, discovery and Google
+        //    callback requests, and authorization, which sets the user from the access token;
+        // 4. the rate limit per signed-in client, which needs that user;
+        // 5. the endpoints.
+
+        // Forwarded headers from the tunnel, HSTS, security headers, request log.
         app.UseSpundeeExposure();
 
         if (app.Environment.IsDevelopment())
@@ -96,12 +104,11 @@ public static class ServerSetup
             app.UseSwaggerUI(options => options.SwaggerEndpoint("/openapi/v1.json", "Spundee server"));
         }
 
-        // Before authentication: OpenIddict answers token, revocation and discovery requests,
-        // and the Google handler its callback, inside the authentication step.
-        app.UseSpundeeRateLimiting();
+        app.UseSpundeeAddressRateLimiting();
 
         // From here on every endpoint requires a token unless it allows anonymous access.
         app.UseSpundeeAuth();
+        app.UseSpundeeClientRateLimiting();
         app.MapHealthEndpoints();
         app.MapAccountEndpoints();
 
