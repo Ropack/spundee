@@ -1,8 +1,8 @@
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vitest/config';
 
-// The ASP.NET server in development (`dotnet run`, see frontend/README.md).
-const server = 'http://localhost:5080';
+// The server with the made-up sign-in, or another one (see frontend/README.md).
+const server = process.env.SPUNDEE_SERVER ?? 'http://localhost:5081';
 
 export default defineConfig({
   plugins: [react()],
