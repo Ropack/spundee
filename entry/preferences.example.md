@@ -75,5 +75,4 @@ Labels added without being named in the dictation. Spendee calls tags labels.
 
 ## Other defaults
 
-- Ask before writing an amount over: `5000` CZK
 - `<for example: split receipts from the drugstore into groceries and drugstore>`

@@ -11,7 +11,7 @@ need and is isolated from the app-development setup of this repository.
 | `entry/CLAUDE.local.md` | **Owner only, gitignored.** The account mode of this PC: `Mode` (`test` or `real`) and the expected accounts (`userId`, `email`). Template: `entry/CLAUDE.local.example.md`. |
 | `entry/.claude/skills/spendee-entry/SKILL.md` | The entry procedure: extract, duplicate check (±2 days, three groups), dry run with the record data, preview and explicit yes when needed (ADR-0026), write, batch id, undo; entry records (payment source, joint, payee, receipts, foreign currency, shared-expense apps); preferences and the guided setup. |
 | `entry/preferences.md` | **Gitignored.** Preferences of this PC's Spendee account: default and cash wallets, words and shops to categories, words and shops to payment sources, other defaults ([Preferences](#preferences)). Template: `entry/preferences.example.md`. |
-| `entry/.claude/settings.json` | Isolation settings (below) and permissions: read-only ledger commands allowed, writes (Spendee and the local record store) always asked, `login` and `logout` denied. |
+| `entry/.claude/settings.json` | Isolation settings (below) and permissions: read-only ledger commands allowed, `create` allowed (the CLI refuses an unconfirmed account), `confirm-account` and all other writes (Spendee and the local record store) always asked, `login` and `logout` denied. |
 | `entry/.tmp/` | Temporary `create` input files (gitignored). |
 
 ## Using it

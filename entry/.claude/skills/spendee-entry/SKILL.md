@@ -39,7 +39,8 @@ The essentials:
 Run the **account check** (below), then `wallets`, `categories`, `labels` and `source list` once
 and keep the results for the session (`source list` gives the active payment sources and
 `defaults`, the default source per wallet id). Read `preferences.md` in this folder (see **Preferences** below). Tell the owner
-which account and mode are in use (`Účet: TEST – <email>`).
+which account and mode are in use (`Účet: TEST – <email>`). Run `batches --limit 1`: if the newest
+batch is `pending`, follow `write_unknown` in step 4 before writing anything new.
 
 ### Account check (ADR-0012)
 
@@ -341,6 +342,10 @@ app, receipt line items.
    same amount links the same two wallets (`-X` in `from` with `otherWallet` = `to`) within the
    window; a regular transaction with the same amount in one of the wallets makes it
    **unsure**.
+   Then compare the **new items with each other**, for example a receipt photo and the same
+   purchase dictated in one message. Two new items with the same type and amount within ±2 days
+   are **unsure**, also in different wallets, unless their payees are clearly different or they
+   are parts of one split receipt.
 3. If every item is **missing**, go on without a report. Otherwise report the three groups to
    the owner with date, amount, category and note of both sides.
    **Already there** items are not written unless the owner says that item is a second,
@@ -398,14 +403,13 @@ the missing ones.
    - the duplicate check found an **already there** or **unsure** item;
    - anything was unclear and is not answered yet, or you are not confident about a field;
    - the output has `newLabels`;
-   - an amount is over the limit in `preferences.md` ("Ask before writing an amount over"; 5 000 Kč
-     when it is not set), or a date is in the future or more than 31 days ago;
-   - the previous write in this session failed (and the retry allowed in step 4 did not help) or
-     its outcome is unknown;
+   - a date is in the future or more than 31 days ago;
+   - the previous write failed (and the retry allowed in step 4 did not help) or its outcome is
+     unknown, also when the check at the start of the session found a `pending` batch;
    - the owner asked to see the entry first.
 
    Otherwise do points 4 and 5, and say in one line why you ask
-   (`Ptám se, protože: částka nad 5 000 Kč.`). When only some items of a dictation need a
+   (`Ptám se, protože: datum je v budoucnu.`). When only some items of a dictation need a
    question, still keep them in one batch and ask once.
 4. Show the preview built from the **dry-run output** (not from your own notes), one line per
    transaction: date (and time), signed amount with currency, category, wallet, note, and the
@@ -454,6 +458,8 @@ the missing ones.
 
 1. Run the account check again. If the account no longer matches, or it differs from the
    account of the dry run or preview, write nothing and tell the owner; start again from step 3.
+   If the account is not confirmed (for example the mode changed after the dry run) and there was
+   no yes to a preview, go back to step 3 and show the preview.
    If the account is not confirmed and the owner has just said yes to the preview, run
    `confirm-account --user-id <userId from whoami> --mode <Mode from CLAUDE.local.md>` (one
    permission prompt; later entries need neither the yes nor the prompt). Never run it without

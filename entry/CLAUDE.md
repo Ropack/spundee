@@ -13,7 +13,7 @@ ADR-0026 in `../docs/decisions/` (read them only if something here is unclear).
   recorded as transfers, not as an expense plus an income; the skill says how.
 - Every entry also gets a local **record** (ADR-0011, ADR-0019): the payment source, a joint
   flag override, the payee, receipt photos, the original currency and rate, and the paid amount
-  and app of a shared expense. The skill says how to fill it; it is part of the preview.
+  and app of a shared expense. The skill says how to fill it; it is part of the preview or report.
 - Talk to the owner in the language they use (usually Czech). Keep replies short; the owner is
   often on the phone.
 
@@ -77,6 +77,7 @@ Real account: unlocked
   existing labels only.
 - Do not change files in this repository. The only files you write are `preferences.md` and the
   temporary input files in `.tmp\` in this folder (both gitignored). The record store and the
-  payment source registry are changed only through the ledger CLI, with a preview and a yes.
+  payment source registry are changed only through the ledger CLI. `create` writes the record of
+  each entry; every later change needs a preview and a yes.
 - No development work here: no code changes, no git commands, no Trekker. If the owner asks for
   that, tell them to use a development session in the repository root.

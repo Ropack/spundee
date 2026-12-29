@@ -23,9 +23,11 @@ is checked before every write (ADR-0012), and the duplicate check runs before ev
   `create`. The two keys, the account check before every write and the owner-only local file
   stay. It listed a CLI-side account check as a later layer; this record adds a small one.
 - ADR-0009 (batch journal): consistent with; undo becomes the way to correct a wrong entry.
-- ADR-0015 (preferences): consistent with; the amount limit is a preference. Hints are now seen
-  in the report after the write, not before it, unless something is unclear.
-- ADR-0016 (labels): consistent with; a new label still needs a yes.
+- ADR-0015 (preferences): **supersedes one statement**, "every Spendee write still needs the
+  preview and an explicit yes". Hints are now seen in the report after the write, not before it,
+  unless something is unclear.
+- ADR-0016 (labels): **supersedes one statement**, that `create` keeps its `ask` rule. A new label
+  still needs a yes.
 - ADR-0011, ADR-0017, ADR-0018, ADR-0019 (records, transfers, sources): consistent with; record
   data is shown in the report. Local changes to records and sources keep their yes.
 - ADR-0010 (Google sign-in): consistent with; Claude still never logs in.
@@ -62,13 +64,14 @@ a report with the account line, every item with its record data, and the batch i
 **Claude asks again** (preview and yes) when:
 
 - `whoami` reports no confirmation, or its mode differs from `CLAUDE.local.md`;
-- an item may be a duplicate;
+- an item may be a duplicate of an existing transaction or of another new item;
 - anything is unclear: amount, date, wallet, category, payment source, share or exchange rate;
 - a label is new;
-- an amount is over the limit in `preferences.md` (5,000 CZK when none is set), or the date is
-  in the future or more than 31 days ago;
+- the date is in the future or more than 31 days ago;
 - the previous write failed or its outcome is unknown;
 - the owner asks to see the entry first.
+
+There is no limit on the amount: the owner does not want one (2026-12-29).
 
 An account that does not match `CLAUDE.local.md` still blocks every write; no yes overrides it.
 Deletes, undo and changes of records and payment sources keep the dry run, the yes and the
