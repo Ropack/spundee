@@ -11,6 +11,7 @@ using Spundee.Server.Data;
 using Spundee.Server.Exposure;
 using Spundee.Server.Features.Account;
 using Spundee.Server.Features.Health;
+using Spundee.Server.Investments;
 using Spundee.Server.Jobs;
 using Spundee.Server.Secrets;
 
@@ -47,6 +48,7 @@ public static class ServerSetup
             services.AddHostedService<DatabaseInitializer>();
             services.AddSpundeeJobs(paths);
             services.AddSpundeeBackups(builder.Configuration);
+            services.AddTrading212Sync(builder.Configuration);
 
             var pipeSettings = new SecretPipeSettings();
             builder.Configuration.GetSection(SecretPipeSettings.SectionName).Bind(pipeSettings);
