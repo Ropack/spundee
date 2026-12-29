@@ -1,6 +1,6 @@
 # ADR-0024: Server backups: VACUUM INTO snapshots, encryption to an owner-held RSA key, 14/8/12 rotation
 
-- **Status**: Proposed
+- **Status**: Accepted (owner, 2026-12-29)
 - **Date**: 2026-12-22
 - **Trekker**: TREK-110
 
