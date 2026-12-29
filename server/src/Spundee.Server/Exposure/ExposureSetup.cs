@@ -46,9 +46,6 @@ public static class ExposureSetup
 
     private static readonly PathString[] PrivatePaths = [OAuthServerInfo.ApiPath, "/bff"];
 
-    // Swagger UI is mapped in Development only and has inline scripts.
-    private static bool IsDevelopmentTool(PathString path) => path.StartsWithSegments("/swagger");
-
     public static IServiceCollection AddSpundeeExposure(this IServiceCollection services, IConfiguration configuration)
     {
         var settings = new ExposureSettings();
@@ -95,14 +92,17 @@ public static class ExposureSetup
             app.UseHsts();
         }
 
-        app.Use(static (context, next) =>
+        // Swagger UI has inline scripts. It exists in Development only; elsewhere the path is an
+        // ordinary one and gets the policy.
+        var swagger = app.Environment.IsDevelopment() ? new PathString("/swagger") : PathString.Empty;
+        app.Use((context, next) =>
         {
             var headers = context.Response.Headers;
             headers.XContentTypeOptions = "nosniff";
             headers.XFrameOptions = "DENY";
             headers["Referrer-Policy"] = "no-referrer";
             headers["Permissions-Policy"] = PermissionsPolicy;
-            if (!IsDevelopmentTool(context.Request.Path))
+            if (!swagger.HasValue || !context.Request.Path.StartsWithSegments(swagger))
             {
                 headers.ContentSecurityPolicy = ContentSecurityPolicy;
             }

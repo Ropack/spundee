@@ -30,6 +30,9 @@ public sealed class FrontendHostingTests : IDisposable
     [InlineData("/")]
     [InlineData("/trades?year=2030")]
     [InlineData("/apiary")]
+    // Swagger UI, which has no content security policy, is there in Development only.
+    [InlineData("/swagger")]
+    [InlineData("/swagger/x")]
     public async Task Pages_get_the_shell_without_a_sign_in(string path)
     {
         await using var factory = Factory();
