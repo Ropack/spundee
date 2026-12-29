@@ -44,11 +44,14 @@ Implemented in `server/src/Spundee.Server/Exposure/` and covered by `ExposureTes
   name as a service setting (machine-specific, so it is not in the repository).
 - **HSTS** (one year, no subdomains, no preload) on HTTPS requests outside Development, and
   `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer` on
-  every response. The web frontend's content security policy comes with TREK-106.
+  every response, with a `Permissions-Policy` and the content security policy of the web
+  frontend (scripts from the server only; inline styles allowed, ADR-0028). Answers under `/api`
+  and `/bff` are never cached (`no-store`).
 - **Rate limiting** (fixed windows, answer 429 with `Retry-After`):
   every request counts against its client address. The sign-in paths (`/connect/authorize`,
-  `/connect/token`, `/connect/revoke` and `/signin-google`) share a second, much stricter limit
-  per address; one sign-in takes four requests. Both run before authentication, because
+  `/connect/token`, `/connect/revoke`, `/signin-google`, `/bff/login` and `/bff/signin-oidc`) share a
+  second, much stricter limit per address; one sign-in takes four requests, from the web six.
+  The token requests the server makes to itself for a web user count against that user's address. Both run before authentication, because
   OpenIddict and the Google handler answer some of these paths there. Requests with a valid
   access token also count against their subject and OAuth client, whatever address they come
   from; this limiter runs after authorization. An IPv6 client counts as its /64 network, since
@@ -72,7 +75,7 @@ Set on the service with `.\server\deploy\set-service-setting.ps1 -Name <NAME> -V
 | `Spundee:Exposure:RateLimit:WindowSeconds` | `60` | Window length. |
 | `Spundee:Exposure:RateLimit:PermitsPerIp` | `300` | Requests per window per client address (IPv6: per /64). |
 | `Spundee:Exposure:RateLimit:PermitsPerClient` | `300` | Requests per window per signed-in subject and OAuth client. |
-| `Spundee:Exposure:RateLimit:SignInPermitsPerIp` | `10` | Requests per window per client address (IPv6: per /64) to all sign-in paths together. |
+| `Spundee:Exposure:RateLimit:SignInPermitsPerIp` | `20` | Requests per window per client address (IPv6: per /64) to all sign-in paths together. |
 
 ## Setting up Tailscale Funnel (owner steps)
 

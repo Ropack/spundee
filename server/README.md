@@ -3,8 +3,9 @@
 ASP.NET Core server (C#, .NET 10 LTS) decided in
 [ADR-0021](../docs/decisions/0021-backend-and-sync.md). It runs on the owner's Windows PC as a
 Windows service and can later run as a Linux container. So far: the skeleton (TREK-107), the
-secret store (TREK-109), the tunnel hardening (TREK-108), backups (TREK-110) and sign-in
-(TREK-26, see *Sign-in*). No data endpoints yet. Publishing on the internet (Tailscale Funnel,
+secret store (TREK-109), the tunnel hardening (TREK-108), backups (TREK-110), sign-in
+(TREK-26, see *Sign-in*) and the web frontend's hosting and sign-in (TREK-106, see *Web
+frontend*). No data endpoints yet. Publishing on the internet (Tailscale Funnel,
 Cloudflare Tunnel fallback), the off switch, patching and redeploying:
 [docs/server-exposure.md](../docs/server-exposure.md).
 
@@ -28,8 +29,10 @@ server/
     Auth/                      OpenIddict OAuth server, Google sign-in, allow-list, clients
     Backups/                   nightly snapshot job, encryption, rotation, restore and the backup command
     Exposure/                  forwarded headers, HSTS and security headers, rate limits, request log
+    Web/                       web frontend: cookie session, /bff endpoints, serving the build
     Features/<Feature>/        minimal API endpoints grouped by feature (Health, Account)
   tests/Spundee.Server.Tests/  xUnit v3, WebApplicationFactory against a temporary SQLite file
+  tests/Spundee.Server.DevHost/ the server with a fake Google sign-in, to try the web frontend
 ```
 
 ## Commands
@@ -79,6 +82,8 @@ registry key, written by `deploy/set-service-setting.ps1`, so a publish never ov
 | `Spundee:Auth:Issuer` | none (`http://localhost:5080` in Development) | **Required.** The public origin, for example `https://pc.tailnet.ts.net`: the OAuth issuer and the base of the resources `/api` and `/mcp`. See *Sign-in*. |
 | `Spundee:Auth:GoogleClientId` | none | Client id of the Google Cloud OAuth client. Without it (or without the secret `google.client-secret`) every sign-in is refused. |
 | `Spundee:Auth:AllowedGoogleSubjects:<n>` | none | Google account subjects allowed to sign in (the owner and the partner). |
+| `Spundee:Auth:OwnerGoogleSubject` | none | The one allowed subject that may see the owner's own data (investments). Not set: nobody. |
+| `Spundee:Web:IdleTimeout`, `Spundee:Web:MaxLifetime` | `12:00:00`, `7.00:00:00` | A web session ends after this long without use, and at the latest this long after the sign-in. |
 | `Spundee:Auth:Clients:<client id>` | see `appsettings.json` | The pre-registered OAuth clients. |
 | `Spundee:Auth:AccessTokenLifetime`, `Spundee:Auth:RefreshTokenLifetime` | `00:15:00`, `30.00:00:00` | Token lifetimes. |
 | `Spundee:Auth:RefreshTokenReuseLeeway` | `00:00:30` | How long a redeemed refresh token still works (a retry after a lost response). |
@@ -87,8 +92,10 @@ Outside Development the server refuses to start without a Data Protection certif
 Development without one the key ring is stored unencrypted (Data Protection logs a warning).
 
 `GET /health` answers 200 with an empty body when the database opens, 503 otherwise. Apart from
-the OAuth endpoints it is the only path that works without a token; every other path, including
-one that does not exist, answers 401 without an access token for the app API.
+the OAuth endpoints, the web login and the web frontend's own files, it is the only path that
+works without a sign-in. Every other path answers 401 without an access token for the app API or
+a web session. With a frontend build, an unknown path outside `/api`, `/bff`, `/connect`, `/mcp`
+and `/.well-known` shows the frontend, which holds no data.
 
 ## Sign-in
 
@@ -193,11 +200,12 @@ below is that name, for example `pc.tailnet.ts.net`.
    ```powershell
    .\server\deploy\set-service-setting.ps1 -Name Spundee__Auth__AllowedGoogleSubjects__0 -Value <your subject>
    .\server\deploy\set-service-setting.ps1 -Name Spundee__Auth__AllowedGoogleSubjects__1 -Value <partner's subject>
+   .\server\deploy\set-service-setting.ps1 -Name Spundee__Auth__OwnerGoogleSubject -Value <your subject>
    Restart-Service SpundeeServer
    ```
 
    The subjects are not secret, but they identify your Google accounts: keep them out of the
-   repository. Removing a subject ends that account's access at its next token refresh (an
+   repository. The owner setting decides who sees the investment data. Removing a subject ends that account's access at its next token refresh (an
    access token already issued still works for up to 15 minutes).
 
 5. **claude.ai connector** (when `/mcp` exists, TREK-71): in claude.ai, add a custom connector
@@ -220,6 +228,28 @@ With the real Google, after the owner setup:
 3. `https://<public name>/.well-known/oauth-protected-resource/mcp` names
    `https://<public name>/mcp` as `resource` and `https://<public name>/` as authorization server.
 
+## Web frontend
+
+The server serves the web frontend ([frontend/](../frontend/README.md)) and is its OAuth client
+(ADR-0023, [ADR-0028](../docs/decisions/0028-web-frontend-implementation.md)). `pnpm build` in
+`frontend/` writes to `src/Spundee.Server/wwwroot`; run it before `dotnet publish`
+(`install-service.ps1` does). Without a build the server serves the API only.
+
+| Path | What |
+|---|---|
+| `GET /bff/login?returnUrl=/path` | Starts the sign-in; comes back to a path of this site only |
+| `GET /bff/signin-oidc` | Redirect URI of the `spundee-web` client |
+| `POST /bff/logout` | Ends the session and revokes its refresh token |
+| `GET /bff/user` | Name, e-mail address and whether the user is the owner; 401 when signed out |
+
+The browser gets one `HttpOnly`, `SameSite=Strict` cookie with a random session key. The tokens
+stay in the server's memory, so a restart signs web users out. The app API accepts the cookie
+instead of a bearer token, but only with the header `X-Spundee-Csrf`; without it the answer is 401.
+A request with an `Authorization` header is judged by that header alone.
+
+An endpoint with the owner's own data must use `RequireAuthorization(OAuthServerInfo.OwnerPolicy)`:
+the other allow-listed account then gets 403.
+
 ## Database and migrations
 
 The server applies pending EF Core migrations at start, before the job scheduler starts. The
@@ -233,7 +263,8 @@ dotnet ef migrations add <Name> -p src/Spundee.Server -o Data/Migrations
 
 ## Windows service
 
-The scripts need an elevated PowerShell and the .NET 10 SDK. Run them from the repository root.
+The scripts need an elevated PowerShell, the .NET 10 SDK and, for the web frontend, Node.js 24
+(`install-service.ps1 -SkipFrontend` installs without it). Run them from the repository root.
 
 ```powershell
 .\server\deploy\install-service.ps1 -Issuer https://<public name>   # first install (see Sign-in)
@@ -241,7 +272,7 @@ The scripts need an elevated PowerShell and the .NET 10 SDK. Run them from the r
 .\server\deploy\uninstall-service.ps1      # remove the service, keep the data
 ```
 
-`install-service.ps1` publishes to `%ProgramFiles%\Spundee\Server`, creates the service
+`install-service.ps1` builds the web frontend, publishes to `%ProgramFiles%\Spundee\Server`, creates the service
 `SpundeeServer` with automatic start and restart on failure, running as the virtual account
 `NT SERVICE\SpundeeServer`, records you as the owner who may set secrets, creates the Data
 Protection certificate on the first install (it asks for the PFX export path and password, see
@@ -258,6 +289,7 @@ service account (Modify), using well-known SIDs so it works on non-English Windo
 The same by hand, in an elevated PowerShell:
 
 ```powershell
+Push-Location frontend; corepack pnpm install --frozen-lockfile; corepack pnpm build; Pop-Location
 dotnet publish server\src\Spundee.Server -c Release -r win-x64 --self-contained false -o "$env:ProgramFiles\Spundee\Server"
 New-Service -Name SpundeeServer -BinaryPathName "`"$env:ProgramFiles\Spundee\Server\Spundee.Server.exe`"" -DisplayName 'Spundee server' -StartupType Automatic
 sc.exe config SpundeeServer obj= "NT SERVICE\SpundeeServer"

@@ -44,11 +44,13 @@ dart run build_runner build --delete-conflicting-outputs   # after changing code
 cd packages/spundee_ledger; dart test                       # tests of the pure-Dart ledger package
 cd packages/spundee_invest; dart test                       # tests of the Trading 212 import package
 cd server; dotnet format --verify-no-changes; dotnet build; dotnet test   # server (.NET 10 SDK, see server/README.md)
+cd frontend; corepack pnpm install; corepack pnpm check      # web frontend (Node 24, see frontend/README.md)
 ```
 
 Definition of done for any change: `dart format --set-exit-if-changed .`, `flutter analyze` (no issues)
 and `flutter test` all pass (plus `dart test` in each changed package under `packages/`, and
-`dotnet format --verify-no-changes`, `dotnet build` and `dotnet test` in `server/` when it changed).
+`dotnet format --verify-no-changes`, `dotnet build` and `dotnet test` in `server/` when it changed, and
+`pnpm check` in `frontend/` when it or the server's OpenAPI document changed; run `pnpm api:generate` first in the second case).
 
 ## Environment notes (Windows dev machine)
 
