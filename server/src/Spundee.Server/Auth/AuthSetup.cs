@@ -197,8 +197,8 @@ internal static class AuthSetup
             .AddRequirements(new AudienceRequirement(audience));
 
     /// <summary>
-    /// Authentication and authorization, then the OAuth endpoints. Rate limiting (TREK-108) must
-    /// run before this: OpenIddict answers token, revocation and discovery requests, and the
+    /// Authentication and authorization, then the OAuth endpoints. The rate limits per
+    /// address must run before this and the one per signed-in client after it: OpenIddict answers token, revocation and discovery requests, and the
     /// Google handler its callback, inside the authentication step.
     /// </summary>
     public static WebApplication UseSpundeeAuth(this WebApplication app)
