@@ -1,0 +1,15 @@
+# Cloudflare Tunnel fallback (ADR-0021): copy to the cloudflared service profile, for example
+# C:\Windows\System32\config\systemprofile\.cloudflared\config.yml, and replace the placeholders.
+# Steps: docs/server-exposure.md, "Fallback: Cloudflare Tunnel".
+#
+# TLS ends at Cloudflare: Cloudflare can read every request and response, including financial
+# data, OAuth codes, tokens and cookies.
+tunnel: <tunnel-uuid>
+credentials-file: C:\Windows\System32\config\systemprofile\.cloudflared\<tunnel-uuid>.json
+
+ingress:
+  # The public name, which must also be in the server's AllowedHosts.
+  - hostname: <spundee.your-domain.example>
+    service: http://127.0.0.1:5080
+  # Anything else (other names pointed at the tunnel) gets a 404 from cloudflared.
+  - service: http_status:404

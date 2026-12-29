@@ -1,0 +1,23 @@
+using Microsoft.Extensions.Hosting.WindowsServices;
+using Spundee.Server;
+using Spundee.Server.Secrets;
+
+// `Spundee.Server secrets set <name>`: a local command that talks to the running server.
+if (SecretsCommand.Handles(args))
+{
+    return await SecretsCommand.RunAsync(args, Console.Out, Console.Error, CancellationToken.None);
+}
+
+var builder = WebApplication.CreateBuilder(new WebApplicationOptions
+{
+    Args = args,
+    // A Windows service starts in C:\Windows\System32; read appsettings.json next to the binary.
+    ContentRootPath = WindowsServiceHelpers.IsWindowsService() ? AppContext.BaseDirectory : null,
+});
+
+builder.AddSpundeeServer();
+
+var app = builder.Build();
+app.UseSpundeeServer();
+await app.RunAsync();
+return 0;

@@ -175,7 +175,7 @@ avoids on purpose.
   `record repair` fixes it from the journal, offline.
 - Older batches enter the store without payment sources; the owner can set them with
   `record update`.
-- Not yet: changing the ADR-0018 fields or a transfer's target with `record update` (the fields
-  are set on `create`), checking the rate against `amount`, and records of undone batches from
-  before TREK-87. Revisit when the owner needs them, or when the hosted store (TREK-92) replaces
+- `record update` can set and clear the ADR-0018 fields with the same rules as `create`
+  (TREK-101). Not yet: changing a transfer's target with `record update`, checking the rate
+  against `amount`, and records of undone batches from before TREK-87. Revisit when the owner needs them, or when the hosted store (TREK-92) replaces
   the journal.

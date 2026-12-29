@@ -32,6 +32,7 @@ before implementation, and each confirmed decision gets a decision record in
 | Auth | Own OAuth 2.1 / OpenID Connect server (OpenIddict), pre-registered clients only, Google sign-in, user allowlist (ADR-0021) |
 | Sync | Hand-written pull/push over drift with a server change counter (ADR-0021) |
 | Remote access | HTTPS tunnel (Tailscale Funnel, fallback Cloudflare Tunnel), fully public, every data endpoint behind OAuth (ADR-0021) |
+| Web frontend | React + TypeScript SPA (Vite) in `web/`, served by the ASP.NET server from the same origin, cookie BFF (tokens stay on the server), TanStack Router/Query/Table, Mantine, Apache ECharts ([ADR-0023](decisions/0023-web-frontend-stack.md)) |
 | Tests | flutter_test, mocktail, drift in-memory DB |
 
 ## Layout
@@ -51,8 +52,10 @@ packages/              # pure-Dart packages (no Flutter), part of the pub worksp
   spundee_ledger/      # ledger adapter, Spendee client, `ledger` CLI (ADR-0006, ADR-0009)
   spundee_records/     # entry record store: payment sources, attachments (ADR-0011)
   spundee_invest/      # read-only Trading 212 history import, `invest` CLI (ADR-0020), realised gains report (ADR-0022)
+  spundee_api/         # generated Dart client of the server API (ADR-0021, TREK-111)
 tool/                  # scripts; tool/ledger.cmd runs the ledger CLI, tool/invest.cmd the invest CLI
 server/                # ASP.NET Core backend (.NET solution), ADR-0021
+web/                   # web frontend for browsing backend data (React + TypeScript, Vite), ADR-0023
 ```
 
 Pure-Dart packages under `packages/` are members of the pub workspace declared in the root
@@ -83,6 +86,7 @@ Decided in [ADR-0021](decisions/0021-backend-and-sync.md):
   listens on `localhost`. An HTTPS tunnel (Tailscale Funnel, fallback Cloudflare Tunnel) makes
   it reachable from the phones and from claude.ai. Every path is public (no VPN app on the
   phones); a hybrid with the sync API on the Tailscale network stays a documented alternative.
+  Setup, off switch, forwarded headers and the runbook: [server-exposure.md](server-exposure.md).
   Every data endpoint requires an OAuth token from the server's own
   authorization server (pre-registered clients, Google sign-in, allowlist of two users).
 - SQLite through EF Core, attachments in a content-addressed folder, secrets encrypted with
@@ -94,6 +98,8 @@ Decided in [ADR-0021](decisions/0021-backend-and-sync.md):
   document (`packages/spundee_api`).
 - The same build moves later to a Linux container on a VPS or a hosting service by copying the
   data and changing configuration.
+- Server layout, commands, configuration, Windows service install and container build:
+  [server/README.md](../server/README.md).
 
 ## Core domain (first cut)
 
@@ -129,4 +135,7 @@ ledger (TREK-72). It never lives in the repository.
 - Domain logic: plain unit tests.
 - Repositories/DAOs: drift in-memory DB.
 - Widgets: widget tests for screens with non-trivial behavior.
-- CI runs format check, analyze, tests on every PR.
+- Server: xUnit v3 with `WebApplicationFactory` integration tests against a temporary SQLite
+  file (`server/tests/`).
+- CI runs format check, analyze, tests on every PR; a second job runs `dotnet format
+  --verify-no-changes`, `dotnet build` and `dotnet test` for `server/`.

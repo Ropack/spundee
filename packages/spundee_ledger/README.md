@@ -353,11 +353,14 @@ contents), see [Receipt attachments](#receipt-attachments).
 | `--source S`, `--no-source` | Set (active sources only, else `payment_source_inactive`) or clear the payment source. |
 | `--joint yes`, `no`, `auto` | Set `jointOverride` to `true`, `false` or empty. |
 | `--payee P`, `--no-payee` | Set (trimmed, non-empty) or clear the payee. |
+| `--original-currency C --original-amount A --exchange-rate X`, `--no-original` | Set all three foreign currency fields together (missing one: `missing_field`) or clear all three. Same rules as `create`: `A` is positive and the sign follows the record's type, in the minor units of `C`; `C` differs from the wallet currency and `X` is a positive decimal (`invalid_record` otherwise). |
+| `--paid-amount A --settlement-source S`, `--no-paid` | Set both shared-expense fields together or clear both. Same rules as `create`: expenses only, `A` is positive and larger than the amount, `S` is an active source of kind `other` (`invalid_settlement_source`) and differs from the payment source. |
 
 `--dry-run` returns the changed record without saving it. Amount, date, category and the other
-Spendee fields are never changed here: they mirror Spendee. The foreign currency and
-shared-expense fields are set by `create` only. A transfer record takes no payee and no joint
-override (`invalid_record`, also in a dry run).
+Spendee fields are never changed here: they mirror Spendee. A transfer record takes no payee,
+no joint override, no foreign currency and no paid amount (`invalid_record` or `invalid_input`,
+also in a dry run). Use the foreign currency and shared-expense options to correct backfilled
+records or ones entered without them.
 
 `record delete` soft-deletes one record (`deletedAt` is set, the status stays). It does **not**
 delete the Spendee transaction; use `delete` or `undo-batch` for that.

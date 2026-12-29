@@ -135,6 +135,13 @@ class _RecordCommands {
               ..addOption('joint', allowed: const ['yes', 'no', 'auto'])
               ..addOption('payee')
               ..addFlag('no-payee', negatable: false)
+              ..addOption('original-currency')
+              ..addOption('original-amount')
+              ..addOption('exchange-rate')
+              ..addFlag('no-original', negatable: false)
+              ..addOption('paid-amount')
+              ..addOption('settlement-source')
+              ..addFlag('no-paid', negatable: false)
               ..addFlag('dry-run', negatable: false))
             .parse(args);
     LedgerCli._noRest(r);
@@ -149,14 +156,54 @@ class _RecordCommands {
     if (payeeText != null && clearPayee) {
       throw _UsageException('Use either --payee or --no-payee.');
     }
+    final originalText = [
+      r.option('original-currency'),
+      r.option('original-amount'),
+      r.option('exchange-rate'),
+    ];
+    final setOriginal = originalText.any((v) => v != null);
+    final clearOriginal = r.flag('no-original');
+    if (setOriginal && clearOriginal) {
+      throw _UsageException(
+        'Use either the --original-* and --exchange-rate options or '
+        '--no-original.',
+      );
+    }
+    if (setOriginal && originalText.any((v) => v == null)) {
+      throw LedgerException(
+        'missing_field',
+        '--original-currency, --original-amount and --exchange-rate are '
+            'given together.',
+      );
+    }
+    final paidText = r.option('paid-amount');
+    final settlementRef = r.option('settlement-source');
+    final setPaid = paidText != null || settlementRef != null;
+    final clearPaid = r.flag('no-paid');
+    if (setPaid && clearPaid) {
+      throw _UsageException(
+        'Use either --paid-amount with --settlement-source or --no-paid.',
+      );
+    }
+    if (setPaid && (paidText == null || settlementRef == null)) {
+      throw LedgerException(
+        'missing_field',
+        '--paid-amount and --settlement-source are given together.',
+      );
+    }
     if (sourceRef == null &&
         !clearSource &&
         joint == null &&
         payeeText == null &&
-        !clearPayee) {
+        !clearPayee &&
+        !setOriginal &&
+        !clearOriginal &&
+        !setPaid &&
+        !clearPaid) {
       throw _UsageException(
         'record update needs at least one of --source, --no-source, '
-        '--joint, --payee, --no-payee.',
+        '--joint, --payee, --no-payee, --original-currency, --no-original, '
+        '--paid-amount, --no-paid.',
       );
     }
     final payee = payeeText?.trim();
@@ -178,7 +225,91 @@ class _RecordCommands {
         );
       }
     }
+    // The amounts take the sign of the record, like on create (ADR-0019).
+    final expense = entry.type == EntryType.expense;
+    String? originalCurrency;
+    int? originalAmount;
+    String? exchangeRate;
+    if (setOriginal) {
+      final code = originalText[0]!.trim().toUpperCase();
+      if (!_isoCode.hasMatch(code)) {
+        throw LedgerException(
+          'invalid_input',
+          '--original-currency must be an ISO 4217 code such as "EUR".',
+        );
+      }
+      originalCurrency = code;
+      final magnitude = parseAmountMinor(
+        originalText[1],
+        digits: currencyMinorDigits(code),
+      );
+      if (magnitude <= 0) {
+        throw LedgerException(
+          'invalid_amount',
+          '--original-amount must be positive; the sign comes from the type.',
+        );
+      }
+      originalAmount = expense ? -magnitude : magnitude;
+      exchangeRate = _rateText(originalText[2]);
+    }
+    int? paidAmount;
+    PaymentSource? settlement;
+    if (setPaid) {
+      if (!expense) {
+        throw LedgerException(
+          'invalid_input',
+          '--paid-amount is only for expenses.',
+        );
+      }
+      final magnitude = parseAmountMinor(paidText);
+      if (magnitude <= 0) {
+        throw LedgerException(
+          'invalid_amount',
+          '--paid-amount must be positive, the whole payment.',
+        );
+      }
+      paidAmount = -magnitude;
+      settlement = sources.resolve(settlementRef!);
+      if (!settlement.isActive) {
+        throw LedgerException(
+          'payment_source_inactive',
+          'Payment source "${settlement.nickname}" is retired or deleted.',
+        );
+      }
+      if (settlement.kind != PaymentSourceKind.other) {
+        throw LedgerException(
+          'invalid_settlement_source',
+          'The settlement source "${settlement.nickname}" must be of kind '
+              '"other" (a shared-expense app).',
+        );
+      }
+    }
     var updated = entry.copyWith(
+      originalCurrency: setOriginal
+          ? () => originalCurrency
+          : clearOriginal
+          ? () => null
+          : null,
+      originalAmount: setOriginal
+          ? () => originalAmount
+          : clearOriginal
+          ? () => null
+          : null,
+      exchangeRate: setOriginal
+          ? () => exchangeRate
+          : clearOriginal
+          ? () => null
+          : null,
+      paidAmount: setPaid
+          ? () => paidAmount
+          : clearPaid
+          ? () => null
+          : null,
+      settlementSourceId: setPaid
+          ? () => settlement!.id
+          : clearPaid
+          ? () => null
+          : null,
       paymentSourceId: sourceRef != null
           ? () => source!.id
           : clearSource

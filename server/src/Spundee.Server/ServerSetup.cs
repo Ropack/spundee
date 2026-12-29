@@ -1,0 +1,96 @@
+using System.Reflection;
+using System.Runtime.Versioning;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging.EventLog;
+using Spundee.Server.Blobs;
+using Spundee.Server.Configuration;
+using Spundee.Server.Data;
+using Spundee.Server.Exposure;
+using Spundee.Server.Features.Health;
+using Spundee.Server.Jobs;
+using Spundee.Server.Secrets;
+
+namespace Spundee.Server;
+
+/// <summary>Service registration and the HTTP pipeline of the server.</summary>
+public static class ServerSetup
+{
+    /// <summary>Name of the Windows service and of its event log source.</summary>
+    public const string ServiceName = "SpundeeServer";
+
+    public static WebApplicationBuilder AddSpundeeServer(this WebApplicationBuilder builder)
+    {
+        var services = builder.Services;
+
+        // No-op unless the process runs as a Windows service.
+        services.AddWindowsService(options => options.ServiceName = ServiceName);
+        if (OperatingSystem.IsWindows())
+        {
+            UseServiceNameAsEventLogSource(services);
+        }
+
+        var paths = ServerPaths.Resolve(builder.Configuration, builder.Environment);
+        services.AddSingleton(paths);
+
+        services.AddDbContext<SpundeeDbContext>(options => options.UseSqlite(paths.ConnectionString));
+        services.AddScoped<ISecretStore, SecretStore>();
+        services.TryAddSingleton(TimeProvider.System);
+        if (!IsGeneratingOpenApiDocument())
+        {
+            services.AddSpundeeDataProtection(builder.Configuration, builder.Environment, paths);
+
+            // Runs before the job scheduler starts: hosted services start in registration order.
+            services.AddHostedService<DatabaseInitializer>();
+            services.AddSpundeeJobs(paths);
+
+            var pipeSettings = new SecretPipeSettings();
+            builder.Configuration.GetSection(SecretPipeSettings.SectionName).Bind(pipeSettings);
+            services.AddSingleton(pipeSettings);
+            services.AddSingleton<SecretPipeListener>();
+            services.AddHostedService(sp => sp.GetRequiredService<SecretPipeListener>());
+        }
+
+        services.AddSingleton<IBlobStore>(new FolderBlobStore(paths.BlobDirectory));
+
+        services.AddSpundeeExposure(builder.Configuration);
+        services.AddHealthFeature();
+        services.AddOpenApi(options => options.AddDocumentTransformer((document, _, _) =>
+        {
+            document.Info.Title = "Spundee server";
+            return Task.CompletedTask;
+        }));
+
+        return builder;
+    }
+
+    // The build-time OpenAPI generator (Microsoft.Extensions.ApiDescription.Server) starts the host,
+    // hosted services included. It must not create or migrate a database in the default data folder.
+    private static bool IsGeneratingOpenApiDocument() =>
+        Assembly.GetEntryAssembly()?.GetName().Name == "GetDocument.Insider";
+
+    // The install script registers this event log source (server/deploy/).
+    [SupportedOSPlatform("windows")]
+    private static void UseServiceNameAsEventLogSource(IServiceCollection services) =>
+        services.Configure<EventLogSettings>(settings => settings.SourceName = ServiceName);
+
+    public static WebApplication UseSpundeeServer(this WebApplication app)
+    {
+        // First: forwarded headers from the tunnel, HSTS, security headers, request log.
+        app.UseSpundeeExposure();
+
+        if (app.Environment.IsDevelopment())
+        {
+            // The OpenAPI document and Swagger UI are off in production (ADR-0021). The
+            // document is also written at build time to server/openapi/.
+            app.MapOpenApi();
+            app.UseSwaggerUI(options => options.SwaggerEndpoint("/openapi/v1.json", "Spundee server"));
+        }
+
+        app.UseSpundeeRateLimiting();
+
+        app.MapHealthEndpoints();
+
+        return app;
+    }
+}

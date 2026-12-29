@@ -1,0 +1,7 @@
+swagger_parser:
+  schema_path: ../../server/openapi/Spundee.Server.json
+  output_directory: lib/src/generated
+  generation:
+    root_api_class_name: SpundeeApi
+    http_client: dio
+    serializer: plain

@@ -1,0 +1,18 @@
+name: spundee_api
+description: >-
+  Generated Dart client for the Spundee server API (ADR-0021). Pure Dart, no
+  Flutter. Regenerate with tool/generate.dart; never edit lib/src/generated.
+publish_to: 'none'
+version: 0.1.0
+
+environment:
+  sdk: ^3.13.4
+
+resolution: workspace
+
+dependencies:
+  dio: ^5.7.0
+
+dev_dependencies:
+  swagger_parser: ^2.5.0
+  test: ^1.25.0

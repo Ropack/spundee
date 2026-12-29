@@ -13,7 +13,7 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -32,4 +32,28 @@ jobs:
       - name: Test the Trading 212 import
         run: dart test
         working-directory: packages/spundee_invest
+      - name: Test the generated API client
+        run: dart test
+        working-directory: packages/spundee_api
+      - name: Generated API client is up to date with the OpenAPI document
+        run: dart run tool/generate.dart --check
+        working-directory: packages/spundee_api
       - run: flutter build web --release
+
+  server:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: server/global.json
+      - run: dotnet tool restore
+      - run: dotnet restore
+      - run: dotnet format --verify-no-changes --no-restore
+      - run: dotnet build --no-restore
+      - run: dotnet test --no-build
+      - name: OpenAPI document is up to date
+        run: git diff --exit-code -- openapi/

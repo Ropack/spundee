@@ -80,7 +80,11 @@ Each area is a Trekker epic.
 
 ### Platforms (EPIC-10)
 
-- Native Android and polished web mode for desktop browsers. Windows stays a dev target.
+- Native Android. Windows stays a dev target.
+- Desktop browsers: a separate web frontend (React, served by the backend) for browsing and
+  analysing the backend's data, read-only first
+  ([ADR-0023](decisions/0023-web-frontend-stack.md), TREK-106). The Flutter web build stays a
+  compile target and is not polished for now (TREK-47).
 - iOS is wanted for the partner but optional: it needs a Mac or a hosted macOS build (TREK-46).
   If that proves impractical, it is skipped for now.
 

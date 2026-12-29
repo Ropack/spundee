@@ -603,6 +603,51 @@ void runStoreContract(StoreFactory open) {
       );
     });
 
+    test('update sets, changes and clears the ADR-0018 fields', () async {
+      await store.addPaymentSource(
+        fakeSource(2, kind: PaymentSourceKind.other),
+      );
+      final entry = fakeEntry(1);
+      await store.addEntries([entry]);
+      final set = await store.updateEntry(
+        entry.copyWith(
+          originalCurrency: () => 'EUR',
+          originalAmount: () => -491,
+          exchangeRate: () => '25.14',
+          paidAmount: () => -20000,
+          settlementSourceId: () => fakeId(2),
+        ),
+      );
+      expect(await store.entry(entry.id), set);
+      expect(set.originalCurrency, 'EUR');
+      expect(set.settlementSourceId, fakeId(2));
+      // A half-set group and an unknown settlement source are refused.
+      expect(
+        () => store.updateEntry(set.copyWith(exchangeRate: () => null)),
+        throwsStoreError(RecordStoreErrors.invalidRecord),
+      );
+      expect(
+        () => store.updateEntry(
+          set.copyWith(settlementSourceId: () => fakeId(9)),
+        ),
+        throwsStoreError(RecordStoreErrors.notFound),
+      );
+      expect(await store.entry(entry.id), set);
+      final cleared = await store.updateEntry(
+        set.copyWith(
+          originalCurrency: () => null,
+          originalAmount: () => null,
+          exchangeRate: () => null,
+          paidAmount: () => null,
+          settlementSourceId: () => null,
+        ),
+      );
+      expect(cleared.originalCurrency, isNull);
+      expect(cleared.paidAmount, isNull);
+      expect(cleared.settlementSourceId, isNull);
+      expect((await store.entry(entry.id))!.originalAmount, isNull);
+    });
+
     test('update keeps the ADR-0018 and transfer fields', () async {
       await store.addPaymentSource(
         fakeSource(2, kind: PaymentSourceKind.other),
