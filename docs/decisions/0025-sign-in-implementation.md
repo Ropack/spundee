@@ -1,6 +1,6 @@
 # ADR-0025: Sign-in implementation: Google through the ASP.NET Core handler, server-made keys, one audience per resource
 
-- **Status**: Proposed
+- **Status**: Accepted (owner, 2026-12-29)
 - **Date**: 2026-12-22
 - **Trekker**: TREK-26
 
