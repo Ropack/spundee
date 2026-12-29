@@ -5,6 +5,7 @@
     Publishes the Spundee server and installs (or updates) it as a Windows service.
 
 .DESCRIPTION
+    - Builds the web frontend (frontend/) with Node.js; -SkipFrontend leaves that out.
     - Publishes a framework-dependent Release build to the install folder. The machine needs the
       ASP.NET Core 10 runtime (the .NET 10 SDK includes it).
     - Creates the service "SpundeeServer" (automatic start, restart on failure) running as the
@@ -45,7 +46,9 @@ param(
     [string]$OwnerSid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value,
     # The server's public origin (OAuth issuer), for example https://pc.tailnet.ts.net. Needed on
     # the first install; later runs keep the stored value unless a new one is given.
-    [string]$Issuer
+    [string]$Issuer,
+    # Publish without building the web frontend (no Node.js on this machine).
+    [switch]$SkipFrontend
 )
 
 $ErrorActionPreference = 'Stop'
@@ -61,6 +64,26 @@ $storedSettings = @((Get-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Serv
 if (-not $Issuer -and -not ($storedSettings | Where-Object { $_ -like 'Spundee__Auth__Issuer=*' })) {
     throw 'No OAuth issuer is set. Run this script with -Issuer https://<your public name> (see server/README.md, Sign-in).'
 }
+
+# The web frontend goes into the server's wwwroot, which the publish below takes along. Built
+# before the service stops, so a failed build changes nothing.
+if (-not $SkipFrontend) {
+    if (-not (Get-Command corepack -ErrorAction SilentlyContinue)) {
+        throw 'Building the web frontend needs Node.js 24 with corepack (see frontend/README.md). Use -SkipFrontend to install without it.'
+    }
+    Write-Host 'Building the web frontend...'
+    $env:COREPACK_ENABLE_DOWNLOAD_PROMPT = '0'
+    Push-Location (Join-Path $PSScriptRoot '..\..\frontend')
+    try {
+        & corepack pnpm install --frozen-lockfile
+        if ($LASTEXITCODE -ne 0) { throw "pnpm install failed with exit code $LASTEXITCODE." }
+        & corepack pnpm build
+        if ($LASTEXITCODE -ne 0) { throw "pnpm build failed with exit code $LASTEXITCODE." }
+    } finally {
+        Pop-Location
+    }
+}
+
 if ($existing -and $existing.Status -ne 'Stopped') {
     Write-Host "Stopping $serviceName..."
     Stop-Service -Name $serviceName

@@ -57,3 +57,25 @@ jobs:
       - run: dotnet test --no-build
       - name: OpenAPI document is up to date
         run: git diff --exit-code -- openapi/
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+      - run: corepack enable
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - name: API types are up to date with the OpenAPI document
+        run: pnpm api:generate && git diff --exit-code -- src/api/
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm format:check
+      - run: pnpm test
+      - run: pnpm build
