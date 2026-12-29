@@ -42,7 +42,8 @@ public sealed class RateLimitSettings
 
     /// <summary>
     /// Requests per window from one signed-in identity (subject and OAuth client), for every
-    /// request. Applies once authentication runs before the rate limiter (TREK-26).
+    /// request. Inactive for now: the rate limiter runs before authentication (TREK-26), so it
+    /// sees no identity; a second limiter after authentication is TREK-117.
     /// </summary>
     public int PermitsPerClient { get; set; } = 300;
 

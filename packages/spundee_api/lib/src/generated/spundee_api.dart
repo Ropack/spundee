@@ -2,7 +2,7 @@
 
 import 'package:dio/dio.dart' as transport;
 
-import 'exports.dart' as clients show HealthClient;
+import 'exports.dart' as clients show AccountClient, HealthClient;
 
 export 'exports.dart';
 
@@ -19,5 +19,6 @@ final class SpundeeApi {
   SpundeeApi(this._client);
   final transport.Dio _client;
 
+  late final clients.AccountClient account = clients.AccountClient(_client);
   late final clients.HealthClient health = clients.HealthClient(_client);
 }
