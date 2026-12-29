@@ -1,7 +1,7 @@
 /// The C# import on the server (ADR-0027) must store the same rows as this
 /// package. This test writes down what the CLI stores for a made-up history,
 /// as SQL dumps in `fixtures/server/`; the server tests load the same files
-/// (`server/tests/Spundee.Server.Tests/Trading212ParityTests.cs`).
+/// (`server/tests/Spundee.Server.Tests/Trading212ImportTests.cs`).
 ///
 /// After an intended change, regenerate the dumps with the environment
 /// variable `UPDATE_FIXTURES=1` and run the server tests.
