@@ -1,3 +1,4 @@
+import 'package:spundee_ledger/spundee_ledger.dart';
 import 'package:test/test.dart';
 
 import 'harness.dart';
@@ -46,6 +47,26 @@ void main() {
     for (var i = 0; i < 2; i++) {
       final (createCode, _) = await h.run(['create', '--file', 't.json']);
       expect(createCode, 0, reason: h.lines.single);
+    }
+  });
+
+  test('create refuses when a different account is confirmed', () async {
+    for (final (userId, email) in [
+      ('user-g', 'test@example.com'),
+      ('user-1', 'other@example.com'),
+    ]) {
+      final h = Harness()..files['t.json'] = input;
+      h.confirmedAccount.account = ConfirmedAccount(
+        userId: userId,
+        email: email,
+        mode: 'test',
+        confirmedAt: DateTime.utc(2026, 11),
+      );
+      final (code, out) = await h.run(['create', '--file', 't.json']);
+      expect(code, 1, reason: '$userId $email');
+      expect(errorOf(out)['code'], 'account_not_confirmed');
+      expect(await h.journal.list(), isEmpty);
+      expect(h.fake.commits, isEmpty);
     }
   });
 
