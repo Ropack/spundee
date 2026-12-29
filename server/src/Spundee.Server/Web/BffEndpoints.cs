@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
@@ -16,7 +17,7 @@ internal sealed record WebUser(string? Name, string? Email, bool IsOwner);
 /// The frontend-specific endpoints (ADR-0023). They are not part of the OpenAPI document: no
 /// other client uses them.
 /// </summary>
-internal static class BffEndpoints
+internal static partial class BffEndpoints
 {
     public const string LoginPath = "/bff/login";
     public const string LogoutPath = "/bff/logout";
@@ -63,13 +64,17 @@ internal static class BffEndpoints
     /// <summary>
     /// The page to show after the sign-in: a path of this site, or <c>/</c> for anything else. A
     /// browser reads <c>//host</c> and <c>/\host</c> as another site and drops tabs and line
-    /// breaks inside a URL, so a backslash or a control character is refused anywhere.
+    /// breaks inside a URL, so a backslash or a control character is refused anywhere. Characters
+    /// outside ASCII are encoded, because a response header cannot hold them.
     /// </summary>
     internal static string LocalPathOrRoot(string? returnUrl) =>
         returnUrl is ['/', ..]
         && returnUrl is not ['/', '/', ..]
         && !returnUrl.Contains('\\', StringComparison.Ordinal)
         && !returnUrl.Any(char.IsControl)
-            ? returnUrl
+            ? NonAscii().Replace(returnUrl, match => Uri.EscapeDataString(match.Value))
             : "/";
+
+    [GeneratedRegex(@"[^\x00-\x7F]+")]
+    private static partial Regex NonAscii();
 }

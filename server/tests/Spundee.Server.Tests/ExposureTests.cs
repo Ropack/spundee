@@ -289,14 +289,21 @@ public sealed class ExposureTests
         /// <summary>Answers 200 to whoever passes <see cref="OAuthServerInfo.OwnerPolicy"/>.</summary>
         internal const string OwnerProbePath = "/test/owner";
 
-        private static readonly Endpoint OwnerProbe = new(
+        /// <summary>Answers 200 to whoever passes <see cref="OAuthServerInfo.McpPolicy"/>.</summary>
+        internal const string McpProbePath = "/test/mcp";
+
+        private static readonly Endpoint OwnerProbe = PolicyProbe(OAuthServerInfo.OwnerPolicy);
+
+        private static readonly Endpoint McpProbe = PolicyProbe(OAuthServerInfo.McpPolicy);
+
+        private static Endpoint PolicyProbe(string policy) => new(
             context =>
             {
                 context.Response.StatusCode = StatusCodes.Status200OK;
                 return Task.CompletedTask;
             },
-            new EndpointMetadataCollection(new AuthorizeAttribute(OAuthServerInfo.OwnerPolicy)),
-            "Owner probe");
+            new EndpointMetadataCollection(new AuthorizeAttribute(policy)),
+            "Probe of " + policy);
 
         private static readonly Endpoint AnonymousProbe = new(
             requestDelegate: null,
@@ -318,7 +325,12 @@ public sealed class ExposureTests
                 // endpoint that is already set.
                 if (context.Request.Path.StartsWithSegments("/test"))
                 {
-                    context.SetEndpoint(context.Request.Path == OwnerProbePath ? OwnerProbe : AnonymousProbe);
+                    context.SetEndpoint(context.Request.Path.Value switch
+                    {
+                        OwnerProbePath => OwnerProbe,
+                        McpProbePath => McpProbe,
+                        _ => AnonymousProbe,
+                    });
                 }
 
                 return nextMiddleware(context);

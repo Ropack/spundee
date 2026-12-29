@@ -60,8 +60,16 @@ internal sealed class WebSessionStore(WebSettings settings, TimeProvider time) :
             return Task.FromResult<AuthenticationTicket?>(null);
         }
 
-        session.LastUsed = time.GetUtcNow();
         return Task.FromResult(TicketSerializer.Default.Deserialize(session.Ticket));
+    }
+
+    /// <summary>Restarts the idle time. Reading a session does not: the request may still be refused.</summary>
+    public void Touch(string key)
+    {
+        if (sessions.TryGetValue(key, out var session))
+        {
+            session.LastUsed = time.GetUtcNow();
+        }
     }
 
     public Task RemoveAsync(string key)

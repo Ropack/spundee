@@ -1,11 +1,14 @@
 using System.Net;
 using System.Text.Json;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using OpenIddict.Abstractions;
+using OpenIddict.Validation.AspNetCore;
+using Spundee.Server.Auth;
 using Spundee.Server.Data;
 using Spundee.Server.Web;
 using static Spundee.Server.Tests.AuthTestServer;
@@ -161,6 +164,7 @@ public sealed class WebAuthTests
 
     [Theory]
     [InlineData("/trades?year=2030&side=BUY", "/trades?year=2030&side=BUY")]
+    [InlineData("/obchody?hledat=Škoda €", "/obchody?hledat=%C5%A0koda %E2%82%AC")]
     [InlineData("https://evil.example/", "/")]
     [InlineData("//evil.example/", "/")]
     [InlineData("/\\evil.example/", "/")]
@@ -232,14 +236,7 @@ public sealed class WebAuthTests
             allowedSubjects: [OwnerSubject, PartnerSubject],
             settings: new Dictionary<string, string> { ["Spundee:Auth:OwnerGoogleSubject"] = owner });
         server.Google.Subject = subject;
-        using var browser = server.Factory
-            .WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
-                services.AddSingleton<IStartupFilter, ExposureTests.TestConnectionFilter>()))
-            .CreateClient(new WebApplicationFactoryClientOptions
-            {
-                BaseAddress = new Uri(SpundeeServerFactory.Issuer),
-                AllowAutoRedirect = false,
-            });
+        using var browser = CreateBrowserWithProbes(server);
         await SignInAsync(browser);
         var tokens = await AuthTestServer.SignInAsync(browser, "spundee-app", AppRedirectUri, "openid api");
         using var bearerRequest = new HttpRequestMessage(HttpMethod.Get, ExposureTests.TestConnectionFilter.OwnerProbePath);
@@ -252,6 +249,66 @@ public sealed class WebAuthTests
         Assert.Equal(expected, session.StatusCode);
         Assert.Equal(expected, bearer.StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, noCsrf.StatusCode);
+    }
+
+    [Fact]
+    public async Task Web_session_never_opens_mcp()
+    {
+        await using var server = new AuthTestServer();
+        using var browser = CreateBrowserWithProbes(server);
+        await SignInAsync(browser);
+        var mcp = await AuthTestServer.SignInAsync(browser, "claude-code", "http://127.0.0.1:51234/callback", "mcp");
+        using var bearerRequest = new HttpRequestMessage(HttpMethod.Get, ExposureTests.TestConnectionFilter.McpProbePath);
+        bearerRequest.Headers.Authorization = new("Bearer", mcp.GetProperty("access_token").GetString());
+
+        using var session = await WebRequestAsync(browser, ExposureTests.TestConnectionFilter.McpProbePath);
+        using var bearer = await browser.SendAsync(bearerRequest, TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, session.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, bearer.StatusCode);
+
+        // The audience check alone would refuse today's sessions too. The cookie must not even be
+        // read here, whatever a session holds later.
+        var policy = await server.Factory.Services.GetRequiredService<IAuthorizationPolicyProvider>()
+            .GetPolicyAsync(OAuthServerInfo.McpPolicy);
+        Assert.Equal([OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme], policy!.AuthenticationSchemes);
+    }
+
+    [Fact]
+    public async Task New_sign_in_ends_the_old_session_and_gets_a_new_key()
+    {
+        await using var server = new AuthTestServer(allowedSubjects: [OwnerSubject, PartnerSubject]);
+        server.Google.Subject = PartnerSubject;
+        // This client sends the cookie on every request, as a browser without SameSite would.
+        using var browser = server.CreateBrowser();
+        var oldCookie = SessionCookie((await WebSignInAsync(browser))[^1]);
+
+        server.Google.Subject = OwnerSubject;
+        await SignInAsync(browser);
+
+        using var oldCopy = server.CreateBrowser();
+        oldCopy.DefaultRequestHeaders.Add("Cookie", oldCookie);
+        using var old = await WebRequestAsync(oldCopy, "/bff/user");
+        using var current = await WebRequestAsync(browser, "/bff/user");
+        Assert.Equal(HttpStatusCode.Unauthorized, old.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, current.StatusCode);
+        Assert.True((await ReadJsonAsync<JsonElement>(current)).GetProperty("isOwner").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Request_without_the_csrf_header_does_not_keep_a_session_alive()
+    {
+        await using var server = new AuthTestServer();
+        using var browser = server.CreateBrowser();
+        await SignInAsync(browser);
+
+        server.Clock.Offset = TimeSpan.FromHours(11);
+        using var refused = await WebRequestAsync(browser, "/bff/user", csrf: false);
+        server.Clock.Offset = TimeSpan.FromHours(13);
+        using var idle = await WebRequestAsync(browser, "/bff/user");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, refused.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, idle.StatusCode);
     }
 
     [Fact]
@@ -357,6 +414,15 @@ public sealed class WebAuthTests
     [InlineData("http://0.0.0.0:8080", "http://127.0.0.1:8080/")]
     public void Own_requests_go_to_the_loopback_address(string listening, string expected) =>
         Assert.Equal(expected, OwnServerTransport.LoopbackAddress(["https://localhost:1", listening]).AbsoluteUri);
+
+    private static HttpClient CreateBrowserWithProbes(AuthTestServer server) => server.Factory
+        .WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            services.AddSingleton<IStartupFilter, ExposureTests.TestConnectionFilter>()))
+        .CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri(SpundeeServerFactory.Issuer),
+            AllowAutoRedirect = false,
+        });
 
     private static async Task SignInAsync(HttpClient browser)
     {

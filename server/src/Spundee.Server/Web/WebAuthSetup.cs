@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using OpenIddict.Abstractions;
 using OpenIddict.Validation.AspNetCore;
@@ -104,6 +105,8 @@ internal static class WebAuthSetup
             ticket, context.Options.TimeProvider!.GetUtcNow(), context.HttpContext.RequestAborted);
         if (state == SessionState.Valid)
         {
+            context.HttpContext.RequestServices.GetRequiredService<WebSessionStore>()
+                .Touch(WebSessionStore.KeyOf(context.Properties)!);
             return;
         }
 
@@ -168,6 +171,7 @@ internal static class WebAuthSetup
             context.Principal = SessionPrincipal(context.Principal!, server);
             return Task.CompletedTask;
         };
+        options.Events.OnTicketReceived = context => RemoveOldSessionAsync(context.HttpContext);
         options.Events.OnRemoteFailure = context =>
         {
             var denied = context.Request.Query[Parameters.Error] == Errors.AccessDenied;
@@ -175,6 +179,22 @@ internal static class WebAuthSetup
             context.HandleResponse();
             return Task.CompletedTask;
         };
+    }
+
+    /// <summary>
+    /// Ends the session the browser still has, right before the new sign-in is stored. The cookie
+    /// handler would otherwise put the new user into the old session, under a key that an old
+    /// copy of the cookie also holds. (The strict cookie is normally not sent on this request.)
+    /// </summary>
+    private static async Task RemoveOldSessionAsync(HttpContext context)
+    {
+        var options = context.RequestServices
+            .GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>().Get(SessionScheme);
+        if (options.CookieManager.GetRequestCookie(context, SessionCookieName) is { } cookie
+            && options.TicketDataFormat.Unprotect(cookie)?.Principal.Claims.FirstOrDefault()?.Value is { } key)
+        {
+            await options.SessionStore!.RemoveAsync(key);
+        }
     }
 
     /// <summary>
