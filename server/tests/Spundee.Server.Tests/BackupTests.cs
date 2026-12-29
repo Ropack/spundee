@@ -322,6 +322,8 @@ public sealed class BackupTests : IDisposable
             ["backup", "restore", target, "--data", Path.Combine(root, "restored"), "--private-key", privateKey],
             output, error, new TypedKeys("long enough pass\r"), inputRedirected: false, configuration, ct));
         Assert.Contains("1 attachments", output.ToString(), StringComparison.Ordinal);
+        // This database has no OAuth tables, like a backup from before sign-in (TREK-26).
+        Assert.Contains("Revoked 0 OAuth tokens and 0 authorizations", output.ToString(), StringComparison.Ordinal);
         Assert.True(File.Exists(Path.Combine(root, "restored", "spundee.db")));
 
         Assert.Equal(2, await BackupCommand.RunAsync(

@@ -29,7 +29,7 @@ before implementation, and each confirmed decision gets a decision record in
 | Charts | fl_chart *(proposed)* |
 | Backend server | ASP.NET Core (C#, .NET 10 LTS) on the owner's Windows PC as a Windows service, later a Linux container ([ADR-0021](decisions/0021-backend-and-sync.md)) |
 | Server database | SQLite through EF Core; attachments in a SHA-256 keyed folder (ADR-0021) |
-| Auth | Own OAuth 2.1 / OpenID Connect server (OpenIddict), pre-registered clients only, Google sign-in, user allowlist (ADR-0021) |
+| Auth | Own OAuth 2.1 / OpenID Connect server (OpenIddict), pre-registered clients only, Google sign-in, user allowlist (ADR-0021, implementation ADR-0025) |
 | Sync | Hand-written pull/push over drift with a server change counter (ADR-0021) |
 | Remote access | HTTPS tunnel (Tailscale Funnel, fallback Cloudflare Tunnel), fully public, every data endpoint behind OAuth (ADR-0021) |
 | Web frontend | React + TypeScript SPA (Vite) in `web/`, served by the ASP.NET server from the same origin, cookie BFF (tokens stay on the server), TanStack Router/Query/Table, Mantine, Apache ECharts ([ADR-0023](decisions/0023-web-frontend-stack.md)) |

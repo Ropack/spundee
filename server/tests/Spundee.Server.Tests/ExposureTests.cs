@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -14,17 +15,17 @@ namespace Spundee.Server.Tests;
 
 /// <summary>
 /// Running behind the tunnel (TREK-108): forwarded headers only from loopback, host filtering,
-/// HSTS and security headers, rate limiting and the request log.
+/// HSTS and security headers, the general rate limit and the request log. The sign-in and
+/// per-client limits are in <see cref="RateLimitTests"/>.
 /// </summary>
 /// <remarks>
 /// The test server has no connection address, so a startup filter sets it from the
 /// <c>X-Test-Remote-Ip</c> header before the server's pipeline runs, and serves
-/// <c>/test/echo</c> (what the pipeline saw) and <c>/test/sign-in</c> (an endpoint with the
-/// sign-in rate limiting policy) after it.
+/// <c>/test/echo</c> (what the pipeline saw) after it.
 /// </remarks>
 public sealed class ExposureTests
 {
-    private const string RemoteIpHeader = "X-Test-Remote-Ip";
+    internal const string RemoteIpHeader = "X-Test-Remote-Ip";
     private const string PublicHost = "spundee.example";
 
     [Fact]
@@ -212,27 +213,6 @@ public sealed class ExposureTests
     }
 
     [Fact]
-    public async Task Sign_in_policy_is_stricter_per_client_address()
-    {
-        await using var factory = new SpundeeServerFactory(settings: Limits(perIp: 1000, signIn: 2));
-        using var client = TestClient(factory);
-
-        var statuses = new List<HttpStatusCode>();
-        for (var i = 0; i < 3; i++)
-        {
-            using var response = await SendAsync(client, "/test/sign-in", "127.0.0.1", ("X-Forwarded-For", "203.0.113.7"));
-            statuses.Add(response.StatusCode);
-        }
-
-        using var otherClient = await SendAsync(client, "/test/sign-in", "127.0.0.1", ("X-Forwarded-For", "203.0.113.8"));
-        using var otherEndpoint = await SendAsync(client, "/health", "127.0.0.1", ("X-Forwarded-For", "203.0.113.7"));
-
-        Assert.Equal([HttpStatusCode.OK, HttpStatusCode.OK, HttpStatusCode.TooManyRequests], statuses);
-        Assert.Equal(HttpStatusCode.OK, otherClient.StatusCode);
-        Assert.Equal(HttpStatusCode.OK, otherEndpoint.StatusCode);
-    }
-
-    [Fact]
     public async Task Request_log_has_path_and_client_address_but_no_query_or_headers()
     {
         var logs = new CapturingLoggerProvider();
@@ -262,12 +242,11 @@ public sealed class ExposureTests
         ["AllowedHosts"] = $"localhost;{PublicHost}",
     });
 
-    private static Dictionary<string, string> Limits(int perIp, int signIn = 10) => new()
+    private static Dictionary<string, string> Limits(int perIp) => new()
     {
         // A long window so a test never crosses a window boundary.
         ["Spundee:Exposure:RateLimit:WindowSeconds"] = "3600",
         ["Spundee:Exposure:RateLimit:PermitsPerIp"] = perIp.ToString(System.Globalization.CultureInfo.InvariantCulture),
-        ["Spundee:Exposure:RateLimit:SignInPermitsPerIp"] = signIn.ToString(System.Globalization.CultureInfo.InvariantCulture),
     };
 
     private static HttpClient TestClient(SpundeeServerFactory factory, string host = "localhost", Action<IWebHostBuilder>? configure = null) =>
@@ -304,8 +283,13 @@ public sealed class ExposureTests
 
     private sealed record Echo(string Scheme, string Host, string? RemoteIp);
 
-    private sealed class TestConnectionFilter : IStartupFilter
+    internal sealed class TestConnectionFilter : IStartupFilter
     {
+        private static readonly Endpoint AnonymousProbe = new(
+            requestDelegate: null,
+            new EndpointMetadataCollection(new AllowAnonymousAttribute()),
+            "Test probe");
+
         public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
         {
             app.Use((context, nextMiddleware) =>
@@ -314,6 +298,14 @@ public sealed class ExposureTests
                 {
                     context.Connection.RemoteIpAddress = IPAddress.Parse(remoteIp.ToString());
                     context.Request.Headers.Remove(RemoteIpHeader);
+                }
+
+                // The probe below has no endpoint of the server, so its fallback authorization
+                // policy (TREK-26) would answer 401: mark it anonymous. Routing keeps an
+                // endpoint that is already set.
+                if (context.Request.Path.StartsWithSegments("/test"))
+                {
+                    context.SetEndpoint(AnonymousProbe);
                 }
 
                 return nextMiddleware(context);
@@ -327,14 +319,6 @@ public sealed class ExposureTests
                 context.Request.Scheme,
                 context.Request.Host.Value ?? string.Empty,
                 context.Connection.RemoteIpAddress?.ToString()))));
-            app.Map("/test/sign-in", signIn =>
-            {
-                signIn.UseRouting();
-                signIn.UseRateLimiter();
-                signIn.UseEndpoints(endpoints => endpoints
-                    .MapGet("/", () => Results.Ok())
-                    .RequireRateLimiting(RateLimitPolicies.SignIn));
-            });
         };
     }
 
