@@ -5,6 +5,15 @@ transactions) into a local SQLite store, and the `invest` CLI that Claude chat s
 ([ADR-0020](../../docs/decisions/0020-trading212-import-cli.md)). Pure Dart, no Flutter.
 First use: realised gains of this year's sales (TREK-104).
 
+The server now imports the same history itself
+([ADR-0027](../../docs/decisions/0027-trading212-server-import.md), `server/README.md`,
+*Trading 212*), and new features read the server's data. This CLI stays as the fallback, for CSV
+imports and for the gains report; its store is separate and is copied to the server once with
+`Spundee.Server invest migrate`. The two must store the same rows: `test/server_parity_test.dart`
+writes what the CLI stores for a made-up history to `test/fixtures/server/`, and the server tests
+compare against those files. Change an import rule in both places, and a schema change here also
+needs `CliStoreMigration` on the server.
+
 - `lib/src/t212_client.dart`: client for the Trading 212 Public API v0 (live). **GET requests
   to the three history endpoints only**; there is no code for orders, exports or any other
   write. Cursor pagination through `nextPagePath` (accepted only as a relative path on the same

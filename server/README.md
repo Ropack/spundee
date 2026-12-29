@@ -4,7 +4,8 @@ ASP.NET Core server (C#, .NET 10 LTS) decided in
 [ADR-0021](../docs/decisions/0021-backend-and-sync.md). It runs on the owner's Windows PC as a
 Windows service and can later run as a Linux container. So far: the skeleton (TREK-107), the
 secret store (TREK-109), the tunnel hardening (TREK-108), backups (TREK-110) and sign-in
-(TREK-26, see *Sign-in*). No data endpoints yet. Publishing on the internet (Tailscale Funnel,
+(TREK-26, see *Sign-in*) and the Trading 212 import (TREK-112, see *Trading 212*). No data
+endpoints yet. Publishing on the internet (Tailscale Funnel,
 Cloudflare Tunnel fallback), the off switch, patching and redeploying:
 [docs/server-exposure.md](../docs/server-exposure.md).
 
@@ -23,10 +24,11 @@ server/
     Configuration/             data paths
     Data/                      EF Core DbContext, startup migration, Migrations/
     Blobs/                     IBlobStore and the SHA-256 keyed folder store
-    Jobs/                      Quartz.NET with the persistent store (no jobs yet)
+    Jobs/                      Quartz.NET with the persistent store; each feature registers its own jobs
     Secrets/                   Data Protection setup, ISecretStore, the secrets pipe and command
     Auth/                      OpenIddict OAuth server, Google sign-in, allow-list, clients
     Backups/                   nightly snapshot job, encryption, rotation, restore and the backup command
+    Investments/               Trading 212 import: read-only client, sync job, CLI store migration
     Exposure/                  forwarded headers, HSTS and security headers, rate limits, request log
     Features/<Feature>/        minimal API endpoints grouped by feature (Health, Account)
   tests/Spundee.Server.Tests/  xUnit v3, WebApplicationFactory against a temporary SQLite file
@@ -75,6 +77,9 @@ registry key, written by `deploy/set-service-setting.ps1`, so a publish never ov
 | `Spundee:Backup:Enabled` | `true` | The nightly job. |
 | `Spundee:Backup:Schedule` | `0 30 2 * * ?` | Quartz cron expression, server local time (02:30). |
 | `Spundee:Backup:KeepDaily` / `KeepWeekly` / `KeepMonthly` | 14 / 8 / 12 | Rotation. |
+| `Spundee:Trading212:Enabled` | `true` | The Trading 212 sync (see *Trading 212*). It does nothing until its key is set. |
+| `Spundee:Trading212:Schedule` | `0 20 0/6 * * ?` | Quartz cron expression, server local time (every six hours). |
+| `Spundee:Trading212:CatchUpDelay` | `00:02:00` | Delay after server start of the catch-up run. |
 | `Spundee:Secrets:PipeName` | `spundee-server-secrets` | Name of the local secrets pipe. The command reads `Spundee__Secrets__PipeName` from its environment. |
 | `Spundee:Auth:Issuer` | none (`http://localhost:5080` in Development) | **Required.** The public origin, for example `https://pc.tailnet.ts.net`: the OAuth issuer and the base of the resources `/api` and `/mcp`. See *Sign-in*. |
 | `Spundee:Auth:GoogleClientId` | none | Client id of the Google Cloud OAuth client. Without it (or without the secret `google.client-secret`) every sign-in is refused. |
@@ -433,6 +438,56 @@ the certificate scripts (against the current user's store). These need the real 
 3. **Restore with the PFX export.** On a second machine (or a VM), restore as above and check
    that a secret set before is still used by the server (once a job reads one), or that the
    service log shows no Data Protection decryption errors after start.
+
+## Trading 212
+
+Decision: [ADR-0027](../docs/decisions/0027-trading212-server-import.md). A Quartz job pulls the
+owner's Trading 212 history (filled orders with charges, dividends, cash transactions) into the
+`invest_*` tables, with the import rules of the `invest` CLI
+([ADR-0020](../docs/decisions/0020-trading212-import-cli.md)). It runs every six hours and two
+minutes after the server starts, so time the PC was off is caught up.
+
+- **Read-only**: GET requests to the three history endpoints of `live.trading212.com`, nothing
+  else, and no redirects. It waits as the `x-ratelimit-*` headers say.
+- **Incremental**: a run stops after the first page it already knows. A run that did not finish
+  leaves `sync_started_at_utc` set in `invest_sync_state`, and the next one reads every page, so
+  no gap remains.
+- **Values** are exact decimal text and UTC text, as in the CLI store. Items the mapping does not
+  understand are kept in `invest_raw_items` and logged as a warning (field names, never values).
+- `invest_manual_splits` is for stock splits the API does not return. The sync never touches it;
+  nothing writes it yet.
+- Failures are errors in the event log with a code (`unauthorized`, `scope_missing`,
+  `rate_limited`, `network_error`, ...). The key, amounts and holdings are never logged.
+
+### Owner setup
+
+1. **Copy the CLI store** (once, before setting the key), so nothing imported from CSV files is
+   lost and the first sync is short. The updated server must have started once, to create the
+   tables. In an elevated PowerShell (if you elevate with another account, write out the path of
+   your own profile instead of `$env:APPDATA`):
+
+   ```powershell
+   Stop-Service SpundeeServer
+   & "$env:ProgramFiles\Spundee\Server\Spundee.Server.exe" invest migrate --from "$env:APPDATA\spundee\invest\trading212.db"
+   Start-Service SpundeeServer
+   ```
+
+   It copies in one transaction, compares row counts, every value and the totals, and keeps
+   nothing when they differ. It prints row counts only and does not change the CLI store. If the
+   server has imported data already it refuses; `--replace` deletes that data first (not the
+   manual splits), and the next sync fetches again what the CLI store lacks.
+2. **Create an API key** in the Trading 212 app (Settings, API) for the Invest account with the
+   scopes `history:orders`, `history:dividends` and `history:transactions` only. Do not restrict
+   it to an IP address while the server runs on a home PC, whose public address changes.
+3. **Set both parts** in your own console, each at its hidden prompt:
+
+   ```powershell
+   & "$env:ProgramFiles\Spundee\Server\Spundee.Server.exe" secrets set trading212.api-key
+   & "$env:ProgramFiles\Spundee\Server\Spundee.Server.exe" secrets set trading212.api-secret
+   ```
+
+4. `Restart-Service SpundeeServer` (elevated) starts a sync two minutes later; otherwise the next
+   scheduled run uses the key. No error from `SpundeeServer` in the event log means it worked.
 
 ## Backups
 
