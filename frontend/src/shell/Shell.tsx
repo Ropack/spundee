@@ -9,7 +9,7 @@ import {
   NavLink,
   Text,
 } from '@mantine/core';
-import { useDisclosure } from '@mantine/hooks';
+import { useDisclosure, useMediaQuery } from '@mantine/hooks';
 import { useQuery } from '@tanstack/react-query';
 import { Link, Outlet, useLocation } from '@tanstack/react-router';
 import { type User, userQuery, useSignOut } from '../auth/user';
@@ -22,6 +22,8 @@ const screens = [{ to: '/', label: 'Overview' }] as const;
 export function Shell() {
   const user = useQuery(userQuery);
   const [menuOpened, menu] = useDisclosure();
+  // From the breakpoint "sm" up, where the navigation is always open.
+  const wide = useMediaQuery('(min-width: 48em)', false, { getInitialValueInEffect: false });
   const { pathname } = useLocation();
   const signedIn = Boolean(user.data);
 
@@ -45,6 +47,7 @@ export function Shell() {
                 hiddenFrom="sm"
                 size="sm"
                 aria-label="Navigation"
+                aria-expanded={menuOpened}
               />
             )}
             <Text fw={600}>Spundee</Text>
@@ -54,7 +57,8 @@ export function Shell() {
       </AppShell.Header>
 
       {signedIn && (
-        <AppShell.Navbar p="xs" aria-label="Screens">
+        // Closed, it is only moved off the screen; inert takes its links out of the tab order.
+        <AppShell.Navbar p="xs" aria-label="Screens" inert={!wide && !menuOpened}>
           {screens.map(({ to, label }) => (
             <NavLink
               key={to}

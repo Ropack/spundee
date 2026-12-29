@@ -66,6 +66,21 @@ it('stays signed in and says so when the sign-out fails', async () => {
   expect(screen.queryByRole('link', { name: 'Sign in with Google' })).toBeNull();
 });
 
+it('keeps the closed phone menu out of reach', async () => {
+  fakeServer({ 'GET /bff/user': json(user) });
+  renderApp();
+
+  const burger = await screen.findByLabelText('Navigation');
+  const menu = screen.getByLabelText('Screens');
+  expect(burger.getAttribute('aria-expanded')).toBe('false');
+  expect(menu.hasAttribute('inert')).toBe(true);
+
+  await userEvent.click(burger);
+
+  expect(burger.getAttribute('aria-expanded')).toBe('true');
+  expect(menu.hasAttribute('inert')).toBe(false);
+});
+
 it('says that a page does not exist', async () => {
   fakeServer({ 'GET /bff/user': json(user) });
   renderApp('/nothing-here');
