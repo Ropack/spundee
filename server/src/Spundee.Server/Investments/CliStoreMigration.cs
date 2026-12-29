@@ -1,13 +1,14 @@
 using System.Data.Common;
 using System.Globalization;
 using Microsoft.Data.Sqlite;
+using Spundee.Server.Configuration;
 
 namespace Spundee.Server.Investments;
 
 /// <summary>
 /// Copies the store of the <c>invest</c> CLI (ADR-0020, <c>trading212.db</c>) into the server
 /// database, in one transaction that commits only when both sides are equal (ADR-0027). The CLI
-/// store is only read.
+/// store is opened read-only.
 /// </summary>
 internal static class CliStoreMigration
 {
@@ -33,27 +34,27 @@ internal static class CliStoreMigration
         new("sync_state", ["kind", "lastSyncAt", "lastFullSyncAt", "syncStartedAt"]),
     ];
 
+    /// <summary>
+    /// The connection string of the server database for <see cref="RunAsync"/>. SQLite accepts the
+    /// read-only option of ATTACH only on a connection that was itself opened with a file URI.
+    /// </summary>
+    public static string ConnectionString(ServerPaths paths) =>
+        new SqliteConnectionStringBuilder(paths.ConnectionString) { DataSource = FileUri(paths.DatabaseFile) }.ToString();
+
     /// <summary>Copies the store and returns the row count of each server table.</summary>
-    /// <param name="connection">An open connection to the migrated server database.</param>
+    /// <param name="connection">An open connection to the migrated server database, from <see cref="ConnectionString"/>.</param>
     /// <param name="cliStore">Path of the CLI store.</param>
     /// <param name="replace">Delete what the server imported so far, instead of refusing to touch it.</param>
     /// <exception cref="InvalidOperationException">Nothing was changed; the message says why.</exception>
     public static async Task<IReadOnlyList<(string Table, long Rows)>> RunAsync(
         SqliteConnection connection, string cliStore, bool replace, CancellationToken cancellationToken)
     {
-        // ATTACH would create a missing file.
         if (!File.Exists(cliStore))
         {
             throw new InvalidOperationException($"There is no CLI store at {cliStore}.");
         }
 
-        await using (var attach = connection.CreateCommand())
-        {
-            attach.CommandText = "ATTACH DATABASE $path AS cli";
-            attach.Parameters.AddWithValue("$path", cliStore);
-            await attach.ExecuteNonQueryAsync(cancellationToken);
-        }
-
+        await AttachReadOnlyAsync(connection, cliStore, cancellationToken);
         try
         {
             await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
@@ -67,6 +68,17 @@ internal static class CliStoreMigration
             await ExecuteAsync(connection, null, "DETACH DATABASE cli", CancellationToken.None);
         }
     }
+
+    /// <summary>Attaches the CLI store as <c>cli</c>, so that SQLite itself refuses to write to it.</summary>
+    internal static async Task AttachReadOnlyAsync(SqliteConnection connection, string cliStore, CancellationToken cancellationToken)
+    {
+        await using var attach = connection.CreateCommand();
+        attach.CommandText = "ATTACH DATABASE $uri AS cli";
+        attach.Parameters.AddWithValue("$uri", FileUri(cliStore) + "?mode=ro");
+        await attach.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    private static string FileUri(string path) => new Uri(Path.GetFullPath(path)).AbsoluteUri;
 
     private static async Task<IReadOnlyList<(string Table, long Rows)>> CopyAsync(
         SqliteConnection connection, DbTransaction transaction, bool replace, CancellationToken cancellationToken)

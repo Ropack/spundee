@@ -16,7 +16,7 @@ if (BackupCommand.Handles(args))
     return await BackupCommand.RunAsync(args, Console.Out, Console.Error, CancellationToken.None);
 }
 
-// `Spundee.Server invest migrate`: copies the CLI's Trading 212 store (server/README.md, Trading 212).
+// `Spundee.Server invest migrate|full-sync`: local commands on the Trading 212 data (server/README.md, Trading 212).
 if (InvestCommand.Handles(args))
 {
     return await InvestCommand.RunAsync(args, Console.Out, Console.Error, CancellationToken.None);

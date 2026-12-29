@@ -65,6 +65,8 @@ them that a sync does not overwrite.
   the first page and cleared at the end, and a run that finds the mark set reads every page. A
   server stop interrupts a waiting sync at once; the mark covers it. One kind failing does not stop
   the others, except when the key is rejected, the network fails or the rate limit is reached.
+- **Full sync on request.** `Spundee.Server invest full-sync` sets the same mark, so the next sync
+  reads every page. It is the counterpart of the CLI's `sync --full`.
 - **Key.** Two secrets, `trading212.api-key` and `trading212.api-secret`, set by the owner with
   `secrets set`. The HTTP client's own logging is removed, and error messages name only the
   endpoint, the status and field names, not the response body.
@@ -75,7 +77,8 @@ them that a sync does not overwrite.
 - **Migration.** `Spundee.Server invest migrate --from <trading212.db>`, run by the owner in an
   elevated console, copies the store in one transaction and commits only if row counts, all cells
   and the totals per currency are equal. It refuses when the server already has imported data,
-  unless `--replace` is given. The log of imported CSV files is not copied.
+  unless `--replace` is given. The CLI store is opened read-only. Both `invest` commands refuse
+  while the Windows service runs, because a sync in progress would overwrite the sync state. The log of imported CSV files is not copied.
 - **The CLI stays** as the fallback, for CSV imports and for the gains report. The server's data
   is what new features read. The CLI is retired when both of its remaining uses have moved.
 
@@ -86,6 +89,8 @@ them that a sync does not overwrite.
   allow-listed user, or the partner sees the data too.
 - After the copy the two stores develop separately. A CSV file imported with the CLI later does
   not reach the server.
+- A mapping fix must be followed by `invest full-sync`. Without it, items that were not understood
+  before stay raw, without a row, unless they are on the newest pages.
 - An import rule must be changed in both languages while the CLI exists; the shared fixtures make
   a forgotten side fail.
 - A change of the CLI store's schema version needs a change in the migration.

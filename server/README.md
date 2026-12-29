@@ -473,7 +473,9 @@ minutes after the server starts, so time the PC was off is caught up.
    ```
 
    It copies in one transaction, compares row counts, every value and the totals, and keeps
-   nothing when they differ. It prints row counts only and does not change the CLI store. If the
+   nothing when they differ. It prints row counts only, and opens the CLI store read-only. It
+   refuses while the service runs; a server started another way (`dotnet run`, a container) is not
+   detected, so stop that yourself. If the
    server has imported data already it refuses; `--replace` deletes that data first (not the
    manual splits), and the next sync fetches again what the CLI store lacks.
 2. **Create an API key** in the Trading 212 app (Settings, API) for the Invest account with the
@@ -487,7 +489,25 @@ minutes after the server starts, so time the PC was off is caught up.
    ```
 
 4. `Restart-Service SpundeeServer` (elevated) starts a sync two minutes later; otherwise the next
-   scheduled run uses the key. No error from `SpundeeServer` in the event log means it worked.
+   scheduled run uses the key. Then look in the event log, source `SpundeeServer`: no Trading 212
+   error or warning means it worked. A warning names the half of the key that is not set
+   (nothing was synced), or says that some items were kept raw but not understood.
+
+### Full sync after a mapping fix
+
+A sync normally reads only the newest pages. Items the mapping did not understand are kept raw,
+but after a fix of the mapping the older ones get their rows only when the whole history is read
+again. **So every deployed mapping fix needs a full sync.** In an elevated PowerShell, after
+`install-service.ps1`:
+
+```powershell
+Stop-Service SpundeeServer
+& "$env:ProgramFiles\Spundee\Server\Spundee.Server.exe" invest full-sync
+Start-Service SpundeeServer
+```
+
+It sets the mark of an unfinished sync, so the sync after the start reads every page. Rows that
+are already right stay as they are.
 
 ## Backups
 

@@ -1,4 +1,5 @@
 using System.Net;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Spundee.Server.Investments;
 
@@ -109,6 +110,58 @@ public sealed class Trading212ImportTests : IAsyncLifetime
 
         Assert.Equal(2, await InvestCommand.RunAsync(["invest", "migrate"], TextWriter.Null, TextWriter.Null, Ct));
         Assert.Equal(2, await InvestCommand.RunAsync(["invest", "key"], TextWriter.Null, TextWriter.Null, Ct));
+        Assert.Equal(2, await InvestCommand.RunAsync(["invest", "full-sync", "--replace"], TextWriter.Null, TextWriter.Null, Ct));
+    }
+
+    [Fact]
+    public async Task Migration_opens_the_cli_store_read_only()
+    {
+        var cliStore = await database.CreateCliStoreAsync("api.sql");
+        await using var connection = new SqliteConnection(CliStoreMigration.ConnectionString(database.Paths));
+        await connection.OpenAsync(Ct);
+        await CliStoreMigration.AttachReadOnlyAsync(connection, cliStore, Ct);
+
+        await using var command = connection.CreateCommand();
+        command.CommandText = "DELETE FROM cli.trades";
+        var exception = await Assert.ThrowsAsync<SqliteException>(() => command.ExecuteNonQueryAsync(Ct));
+        Assert.Equal(8, exception.SqliteErrorCode); // SQLITE_READONLY
+    }
+
+    [Fact]
+    public async Task Commands_refuse_while_the_service_runs()
+    {
+        var cliStore = await database.CreateCliStoreAsync("api.sql");
+
+        var migrate = await RunCommandAsync(serviceRunning: true, "migrate", "--from", cliStore);
+        var fullSync = await RunCommandAsync(serviceRunning: true, "full-sync");
+
+        Assert.All([migrate, fullSync], result =>
+        {
+            Assert.Equal(1, result.ExitCode);
+            Assert.Contains("Stop it first", result.Error, StringComparison.Ordinal);
+        });
+        await using var db = database.Open();
+        Assert.Empty(await db.Set<Trade>().ToListAsync(Ct));
+    }
+
+    [Fact]
+    public async Task Full_sync_gives_older_items_a_row_after_a_mapping_fix()
+    {
+        // Items the mapping did not understand; the same items then become readable, as after a fix.
+        var api = new FakeTrading212();
+        var items = api.Items[FakeTrading212.Transactions];
+        items.AddRange(Enumerable.Range(0, 120).Select(i => FakeTrading212.Transaction($"T{i}", amount: "\"unreadable\"")));
+        Assert.Equal(120, (await SyncTransactionsAsync(api)).Unmapped);
+        items.Clear();
+        items.AddRange(Enumerable.Range(0, 120).Select(i => FakeTrading212.Transaction($"T{i}")));
+        await SyncTransactionsAsync(api);
+        Assert.Equal(50, await CountTransactionsAsync());
+
+        Assert.Equal(0, (await RunCommandAsync(serviceRunning: false, "full-sync")).ExitCode);
+
+        Assert.True((await SyncTransactionsAsync(api)).Full);
+        Assert.Equal(120, await CountTransactionsAsync());
+        Assert.False((await SyncTransactionsAsync(api)).Full);
     }
 
     [Fact]
@@ -204,12 +257,15 @@ public sealed class Trading212ImportTests : IAsyncLifetime
         return await db.Set<CashTransaction>().CountAsync(Ct);
     }
 
-    private async Task<(int ExitCode, string Output, string Error)> MigrateAsync(string cliStore, params string[] options)
+    private Task<(int ExitCode, string Output, string Error)> MigrateAsync(string cliStore, params string[] options) =>
+        RunCommandAsync(serviceRunning: false, ["migrate", "--from", cliStore, .. options]);
+
+    private async Task<(int ExitCode, string Output, string Error)> RunCommandAsync(bool serviceRunning, params string[] arguments)
     {
         using var output = new StringWriter();
         using var error = new StringWriter();
         var exitCode = await InvestCommand.RunAsync(
-            ["invest", "migrate", "--from", cliStore, "--data", database.Paths.DataDirectory, .. options], output, error, Ct);
+            ["invest", .. arguments, "--data", database.Paths.DataDirectory], output, error, () => serviceRunning, Ct);
         return (exitCode, output.ToString(), error.ToString());
     }
 }
