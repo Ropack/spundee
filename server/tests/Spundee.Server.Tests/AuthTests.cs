@@ -1,9 +1,11 @@
 using System.Net;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authentication.Google;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using Spundee.Server.Backups;
 using Spundee.Server.Data;
 using Spundee.Server.Features.Account;
 using Spundee.Server.Secrets;
@@ -359,6 +361,67 @@ public sealed class AuthTests
         Assert.Equal(HttpStatusCode.BadRequest, refreshStatus);
         using var me = await GetMeAsync(browser, access);
         Assert.Equal(HttpStatusCode.Unauthorized, me.StatusCode);
+    }
+
+    [Fact]
+    public async Task Restoring_a_backup_does_not_bring_back_signed_out_tokens()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "spundee-server-tests", Guid.NewGuid().ToString("N"));
+        var target = Path.Combine(root, "target");
+        var restored = Path.Combine(root, "restored");
+        try
+        {
+            JsonElement signedOut;
+            JsonElement stillSignedIn;
+            await using (var source = new AuthTestServer(dataDirectory: Path.Combine(root, "source"), keepData: true))
+            {
+                using var browser = source.CreateBrowser();
+                signedOut = await SignInAsync(browser, "spundee-app", AppRedirectUri, AppScope);
+                stillSignedIn = await SignInAsync(browser, "spundee-app", AppRedirectUri, AppScope);
+
+                await source.Factory.Services.GetRequiredService<BackupWriter>()
+                    .CreateAsync(target, null, new BackupSettings(), force: true, Ct);
+
+                foreach (var name in new[] { "refresh_token", "access_token" })
+                {
+                    var (status, _) = await PostTokenAsync(
+                        browser,
+                        new Dictionary<string, string> { ["client_id"] = "spundee-app", ["token"] = signedOut.GetProperty(name).GetString()! },
+                        "/connect/revoke");
+                    Assert.Equal(HttpStatusCode.OK, status);
+                }
+            }
+
+            var result = await BackupRestorer.RestoreAsync(BackupRestorer.ResolveSnapshot(target), restored, null, Ct);
+            Assert.True(result.RevokedTokens >= 4, $"{result.RevokedTokens} tokens revoked.");
+            Assert.Equal(2, result.RevokedAuthorizations);
+
+            await using var server = new AuthTestServer(dataDirectory: restored, keepData: true);
+            using var client = server.CreateBrowser();
+            foreach (var tokens in new[] { signedOut, stillSignedIn })
+            {
+                using var me = await GetMeAsync(client, tokens.GetProperty("access_token").GetString());
+                Assert.Equal(HttpStatusCode.Unauthorized, me.StatusCode);
+                var (status, body) = await RefreshAsync(client, "spundee-app", tokens.GetProperty("refresh_token").GetString()!);
+                Assert.Equal(HttpStatusCode.BadRequest, status);
+                Assert.Equal("invalid_grant", body.GetProperty("error").GetString());
+            }
+
+            // A new sign-in works, and so does its refresh.
+            var again = await SignInAsync(client, "spundee-app", AppRedirectUri, AppScope);
+            using var meAgain = await GetMeAsync(client, again.GetProperty("access_token").GetString());
+            Assert.Equal(HttpStatusCode.OK, meAgain.StatusCode);
+            var (refreshStatus, _) = await RefreshAsync(client, "spundee-app", again.GetProperty("refresh_token").GetString()!);
+            Assert.Equal(HttpStatusCode.OK, refreshStatus);
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
     }
 
     [Fact]
