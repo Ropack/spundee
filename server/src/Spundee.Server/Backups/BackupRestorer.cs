@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
+using OpenIddict.Abstractions;
 using Spundee.Server.Blobs;
 using Spundee.Server.Configuration;
 
@@ -12,12 +13,15 @@ public sealed record RestoreResult(
     BackupManifest Manifest,
     IReadOnlyDictionary<string, long> TableRowCounts,
     int Blobs,
-    int KeyRingFiles);
+    int KeyRingFiles,
+    int RevokedTokens,
+    int RevokedAuthorizations);
 
 /// <summary>
 /// Restores a snapshot into an empty data folder and checks it (ADR-0024): the database's SHA-256
 /// and <c>PRAGMA integrity_check</c>, every table's row count against the manifest, and every
-/// attachment's SHA-256 against its name.
+/// attachment's SHA-256 against its name. Then it revokes every OAuth token and authorization in
+/// the restored database: the snapshot does not know what was revoked after it was taken.
 /// </summary>
 public static class BackupRestorer
 {
@@ -97,6 +101,7 @@ public static class BackupRestorer
         {
             // Leave the folder as empty as it was, so a retry is not refused.
             DeleteIfExists(restoring);
+            DeleteIfExists(restoring + "-journal");
             DeleteFolder(temp);
             if (!blobFolderExisted)
             {
@@ -189,8 +194,56 @@ public static class BackupRestorer
             }
         }
 
+        // Before the rename, so a database with live tokens never gets the name the server opens.
+        var (tokens, authorizations) = await RevokeSignInsAsync(restoring, cancellationToken);
         File.Move(restoring, paths.DatabaseFile);
-        return new RestoreResult(snapshotDirectory, manifest, counts, manifest.Blobs.Count, manifest.KeyRingFiles.Count);
+        return new RestoreResult(
+            snapshotDirectory, manifest, counts, manifest.Blobs.Count, manifest.KeyRingFiles.Count, tokens, authorizations);
+    }
+
+    /// <summary>
+    /// Marks every OAuth token and authorization as revoked, so a token revoked (or redeemed) after
+    /// the snapshot does not work again and every client signs in again. Returns the rows changed.
+    /// </summary>
+    private static async Task<(int Tokens, int Authorizations)> RevokeSignInsAsync(
+        string databaseFile, CancellationToken cancellationToken)
+    {
+        await using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = databaseFile,
+            Mode = SqliteOpenMode.ReadWrite,
+            Pooling = false,
+        }.ToString());
+        await connection.OpenAsync(cancellationToken);
+        await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken);
+        var tokens = await RevokeAllAsync(
+            transaction, "OpenIddictTokens", "UPDATE OpenIddictTokens SET Status = $revoked WHERE Status IS NOT $revoked", cancellationToken);
+        var authorizations = await RevokeAllAsync(
+            transaction, "OpenIddictAuthorizations", "UPDATE OpenIddictAuthorizations SET Status = $revoked WHERE Status IS NOT $revoked", cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return (tokens, authorizations);
+    }
+
+    private static async Task<int> RevokeAllAsync(
+        SqliteTransaction transaction, string table, string update, CancellationToken cancellationToken)
+    {
+        await using var command = transaction.Connection!.CreateCommand();
+        command.Transaction = transaction;
+
+        // A snapshot from before sign-in (ADR-0025) has no OAuth tables; the server adds them at start.
+        command.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = $table";
+        command.Parameters.AddWithValue("$table", table);
+        if ((long)(await command.ExecuteScalarAsync(cancellationToken))! == 0)
+        {
+            return 0;
+        }
+
+        command.Parameters.Clear();
+#pragma warning disable CA2100 // The statements are the two constants above.
+        command.CommandText = update;
+#pragma warning restore CA2100
+        command.Parameters.AddWithValue("$revoked", OpenIddictConstants.Statuses.Revoked);
+        return await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
     private static void DeleteIfExists(string file)
