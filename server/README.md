@@ -531,6 +531,13 @@ Restore writes into an **empty** data folder and checks everything: the database
 key ring file's SHA-256. When a check fails it removes what it wrote, so the folder is empty
 again for a retry (for example from an older snapshot). Give a snapshot folder, or the backup folder for its newest snapshot.
 
+**Everyone must sign in again after a restore.** The snapshot does not know which tokens were
+revoked after it was taken (a sign-out, a stolen device), so restore revokes every OAuth token
+and authorization in the restored database: the app, the CLI, the web app and the Claude
+connectors all go through Google sign-in once more. The command prints how many it revoked. This
+happens only in `backup restore`: copying a data folder by hand, or renaming `server.old` back,
+keeps the sign-ins as they are in that copy.
+
 ```powershell
 Stop-Service SpundeeServer
 Rename-Item "$env:ProgramData\spundee\server" server.old       # keep the old data until checked
@@ -558,7 +565,9 @@ passwords all work before you need them:
 2. Build the server: `dotnet publish server\src\Spundee.Server -c Release -o C:\spundee-drill`.
 3. Restore, in an elevated PowerShell, into the default data folder (empty on that machine):
    `C:\spundee-drill\Spundee.Server.exe backup restore <copy>\snapshots\<name> --data "$env:ProgramData\spundee\server" --private-key <key>`.
-   It prints the row count of every table; compare them with what you expect.
+   It prints the row count of every table; compare them with what you expect. It also prints how
+   many OAuth tokens and authorizations it revoked: every client must sign in again on the
+   restored server. The real server's sign-ins are not touched.
 4. Install with the certificate: `.\server\deploy\install-service.ps1 -ImportPfxPath <export>`
    (plus `import-dataprotection-certificate.ps1` for any later export). It locks the data folder
    down and starts the service; check that `/health` answers 200 and the event log shows no Data
@@ -568,4 +577,5 @@ passwords all work before you need them:
 
 CI runs the same round trip on every change (`BackupTests`): a snapshot while another connection
 writes, restore, compare counts and attachment hashes, and read a secret back through a server
-started on the restored folder.
+started on the restored folder. `AuthTests` signs in, backs up, signs out and restores: the old
+tokens are refused and a new sign-in works.
