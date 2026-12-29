@@ -237,8 +237,8 @@ With the real Google, after the owner setup:
 
 The server serves the web frontend ([frontend/](../frontend/README.md)) and is its OAuth client
 (ADR-0023, [ADR-0028](../docs/decisions/0028-web-frontend-implementation.md)). `pnpm build` in
-`frontend/` writes to `src/Spundee.Server/wwwroot`; run it before `dotnet publish`
-(`install-service.ps1` does). Without a build the server serves the API only.
+`frontend/` writes to `src/Spundee.Server/wwwroot`; run it before `dotnet publish` and
+`install-service.ps1`. Without a build the server serves the API only.
 
 | Path | What |
 |---|---|
@@ -268,8 +268,15 @@ dotnet ef migrations add <Name> -p src/Spundee.Server -o Data/Migrations
 
 ## Windows service
 
-The scripts need an elevated PowerShell, the .NET 10 SDK and, for the web frontend, Node.js 24
-(`install-service.ps1 -SkipFrontend` installs without it). Run them from the repository root.
+Build the web frontend first, in a **normal** console: the npm packages of its toolchain must not
+run as administrator. It needs Node.js 24; `install-service.ps1` refuses a missing or old build
+unless `-SkipFrontend` is given.
+
+```powershell
+Push-Location frontend; corepack pnpm install --frozen-lockfile; corepack pnpm build; Pop-Location
+```
+
+The scripts need an elevated PowerShell and the .NET 10 SDK. Run them from the repository root.
 
 ```powershell
 .\server\deploy\install-service.ps1 -Issuer https://<public name>   # first install (see Sign-in)
@@ -277,7 +284,7 @@ The scripts need an elevated PowerShell, the .NET 10 SDK and, for the web fronte
 .\server\deploy\uninstall-service.ps1      # remove the service, keep the data
 ```
 
-`install-service.ps1` builds the web frontend, publishes to `%ProgramFiles%\Spundee\Server`, creates the service
+`install-service.ps1` publishes to `%ProgramFiles%\Spundee\Server`, creates the service
 `SpundeeServer` with automatic start and restart on failure, running as the virtual account
 `NT SERVICE\SpundeeServer`, records you as the owner who may set secrets, creates the Data
 Protection certificate on the first install (it asks for the PFX export path and password, see
@@ -294,7 +301,6 @@ service account (Modify), using well-known SIDs so it works on non-English Windo
 The same by hand, in an elevated PowerShell:
 
 ```powershell
-Push-Location frontend; corepack pnpm install --frozen-lockfile; corepack pnpm build; Pop-Location
 dotnet publish server\src\Spundee.Server -c Release -r win-x64 --self-contained false -o "$env:ProgramFiles\Spundee\Server"
 New-Service -Name SpundeeServer -BinaryPathName "`"$env:ProgramFiles\Spundee\Server\Spundee.Server.exe`"" -DisplayName 'Spundee server' -StartupType Automatic
 sc.exe config SpundeeServer obj= "NT SERVICE\SpundeeServer"

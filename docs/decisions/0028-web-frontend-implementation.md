@@ -61,9 +61,11 @@ the server. Building it raised three more:
 ## Decision
 
 - The React app lives in **`frontend/`**. `pnpm build` writes to `server/src/Spundee.Server/wwwroot`
-  (not in git), which the server's build and publish take along. `install-service.ps1` builds it.
+  (not in git), which the server's build and publish take along. It runs in a normal console:
+  `install-service.ps1` is elevated, so it only checks that the build is there and up to date.
 - **Sessions** are kept in memory. A session ends after 12 hours without use and at most 7 days
-  after the sign-in (`Spundee:Web:IdleTimeout`, `Spundee:Web:MaxLifetime`). The access token is
+  after the sign-in (`Spundee:Web:IdleTimeout`, `Spundee:Web:MaxLifetime`). Every sign-in gets a
+  new session key and ends the session the browser had. The access token is
   refreshed on the server, once for parallel requests. The refresh is what applies the allow-list
   and revocations to a running session, so both take effect within 15 minutes, as for the app.
 - **Cookie**: `__Host-Http-spundee-web`, with the attributes of ADR-0023. Browsers that do not
@@ -85,7 +87,9 @@ the server. Building it raised three more:
 ## Consequences
 
 - The owner must set `Spundee:Auth:OwnerGoogleSubject`, or nobody sees investment data.
-- Updating the service needs Node.js 24 on the PC (or `-SkipFrontend`).
+- Updating the service needs Node.js 24 on the PC (or `-SkipFrontend`) and one more step.
+- Dependabot covers `frontend/` (npm) only. ADR-0023 also names NuGet and pub, which have no
+  Dependabot configuration yet; adding them is separate work.
 - Redeploying or restarting the server signs web users out.
 - The server must listen on a loopback HTTP address, as it does now. With HTTPS only on Kestrel
   the web sign-in would fail.

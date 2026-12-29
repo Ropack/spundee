@@ -218,10 +218,17 @@ monthly, then `Restart-Service cloudflared`.
 
 ### Rebuild and redeploy
 
-After merging server changes, in an elevated PowerShell at the repository root on `main`:
+After merging server or web frontend changes, at the repository root on `main`. First in a
+**normal** PowerShell, so the npm packages of the frontend's toolchain do not run as administrator:
 
 ```powershell
 git pull
+Push-Location frontend; corepack pnpm install --frozen-lockfile; corepack pnpm build; Pop-Location
+```
+
+Then in an elevated one:
+
+```powershell
 .\server\deploy\install-service.ps1
 ```
 
