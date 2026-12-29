@@ -1,6 +1,6 @@
 # ADR-0027: Trading 212 import as a server job, with a one-time copy of the CLI store
 
-- **Status**: Proposed
+- **Status**: Accepted (owner, 2026-12-29)
 - **Date**: 2026-12-29
 - **Trekker**: TREK-112 (EPIC-11)
 
@@ -27,7 +27,7 @@ them that a sync does not overwrite.
 - ADR-0002 (scope): investments stay a single-owner feature.
 - ADR-0011 (entry record store): differs as ADR-0020 does: imported rows are keyed by the
   broker's ids, not by client UUIDs, and have no soft deletes.
-- ADR-0022 (realised gains, in PR #35, not merged yet): reads the CLI store and a local splits
+- ADR-0022 (realised gains): reads the CLI store and a local splits
   file; stays on the CLI for now.
 
 ## Options considered
