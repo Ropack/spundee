@@ -16,6 +16,20 @@ Future<void> main(List<String> arguments) async {
     httpClient: client,
     io: const InvestIo(readFile: _readFile, promptSecret: _askSecret),
     out: stdout.writeln,
+    rateLoader: () => CnbRateLoader(
+      httpClient: client,
+      directory: location.cnbRatesDirectory,
+    ),
+    reportsDirectory: location.reportsDirectory,
+    writeFile: (path, content) {
+      final file = File(path);
+      file.parent.createSync(recursive: true);
+      file.writeAsStringSync(content);
+    },
+    readSplits: () async {
+      final file = File(location.splitsFile);
+      return file.existsSync() ? file.readAsString() : null;
+    },
   );
   try {
     exitCode = await cli.run(arguments);
