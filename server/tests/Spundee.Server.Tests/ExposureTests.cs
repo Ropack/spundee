@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Spundee.Server.Auth;
 using Spundee.Server.Exposure;
 
 namespace Spundee.Server.Tests;
@@ -285,6 +286,18 @@ public sealed class ExposureTests
 
     internal sealed class TestConnectionFilter : IStartupFilter
     {
+        /// <summary>Answers 200 to whoever passes <see cref="OAuthServerInfo.OwnerPolicy"/>.</summary>
+        internal const string OwnerProbePath = "/test/owner";
+
+        private static readonly Endpoint OwnerProbe = new(
+            context =>
+            {
+                context.Response.StatusCode = StatusCodes.Status200OK;
+                return Task.CompletedTask;
+            },
+            new EndpointMetadataCollection(new AuthorizeAttribute(OAuthServerInfo.OwnerPolicy)),
+            "Owner probe");
+
         private static readonly Endpoint AnonymousProbe = new(
             requestDelegate: null,
             new EndpointMetadataCollection(new AllowAnonymousAttribute()),
@@ -305,7 +318,7 @@ public sealed class ExposureTests
                 // endpoint that is already set.
                 if (context.Request.Path.StartsWithSegments("/test"))
                 {
-                    context.SetEndpoint(AnonymousProbe);
+                    context.SetEndpoint(context.Request.Path == OwnerProbePath ? OwnerProbe : AnonymousProbe);
                 }
 
                 return nextMiddleware(context);

@@ -3,11 +3,14 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.Google;
+using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.Tokens;
 using OpenIddict.Server;
+using Spundee.Server.Web;
 
 namespace Spundee.Server.Tests;
 
@@ -55,6 +58,7 @@ public sealed class AuthTestServer : IAsyncDisposable
             ["Spundee:Exposure:RateLimit:SignInPermitsPerIp"] = "1000",
         };
         var subjects = allowedSubjects ?? [OwnerSubject];
+        all["Spundee:Auth:OwnerGoogleSubject"] = OwnerSubject;
         for (var i = 0; i < subjects.Count; i++)
         {
             all[$"Spundee:Auth:AllowedGoogleSubjects:{i}"] = subjects[i];
@@ -83,6 +87,12 @@ public sealed class AuthTestServer : IAsyncDisposable
                 });
                 // The production reuse leeway stays; tests move the server's clock past it.
                 services.PostConfigure<OpenIddictServerOptions>(options => options.TimeProvider = Clock);
+                // Web sessions follow the same clock.
+                services.PostConfigure<CookieAuthenticationOptions>(
+                    WebAuthSetup.SessionScheme, options => options.TimeProvider = Clock);
+                services.PostConfigure<OpenIdConnectOptions>(
+                    WebAuthSetup.OidcScheme, options => options.TimeProvider = Clock);
+                services.AddSingleton(sp => new WebSessionStore(sp.GetRequiredService<WebSettings>(), Clock));
             });
     }
 
@@ -237,6 +247,57 @@ public sealed class AuthTestServer : IAsyncDisposable
             ["client_id"] = clientId,
             ["refresh_token"] = refreshToken,
         });
+
+    /// <summary>
+    /// Signs the fake Google user in through the web frontend's login, following the redirects
+    /// like a browser. Returns every response on the way; the last one is the redirect to the page.
+    /// </summary>
+    public static async Task<List<HttpResponseMessage>> WebSignInAsync(
+        HttpClient browser, string returnUrl = "/", Action<HttpRequestMessage>? prepare = null)
+    {
+        var responses = new List<HttpResponseMessage>();
+        var next = QueryHelpers.AddQueryString("/bff/login", "returnUrl", returnUrl);
+        while (true)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, next);
+            prepare?.Invoke(request);
+            var response = await browser.SendAsync(request, TestContext.Current.CancellationToken);
+            responses.Add(response);
+            if (response.Headers.Location is not { } location)
+            {
+                return responses;
+            }
+
+            if (location is { IsAbsoluteUri: true, Host: "accounts.google.com" })
+            {
+                next = QueryHelpers.AddQueryString("/signin-google", new Dictionary<string, string?>
+                {
+                    ["code"] = "google-code",
+                    ["state"] = QueryHelpers.ParseQuery(location.Query)["state"].ToString(),
+                });
+                continue;
+            }
+
+            next = location.OriginalString;
+            if (request.RequestUri!.AbsolutePath == WebAuthSetup.CallbackPath)
+            {
+                return responses;
+            }
+        }
+    }
+
+    /// <summary>A request as the frontend sends it: the cookies of the browser and the CSRF header.</summary>
+    public static async Task<HttpResponseMessage> WebRequestAsync(
+        HttpClient browser, string path, HttpMethod? method = null, bool csrf = true)
+    {
+        using var request = new HttpRequestMessage(method ?? HttpMethod.Get, path);
+        if (csrf)
+        {
+            request.Headers.Add(WebAuthSetup.CsrfHeader, "1");
+        }
+
+        return await browser.SendAsync(request, TestContext.Current.CancellationToken);
+    }
 
     public static async Task<HttpResponseMessage> GetMeAsync(HttpClient client, string? accessToken)
     {

@@ -27,6 +27,12 @@ public sealed class AuthSettings
     /// </summary>
     public IList<string> AllowedGoogleSubjects { get; } = [];
 
+    /// <summary>
+    /// The subject of the owner, one of <see cref="AllowedGoogleSubjects"/>. Only this account
+    /// may see the owner's own data (investments). Not set: nobody may.
+    /// </summary>
+    public string? OwnerGoogleSubject { get; set; }
+
     /// <summary>The pre-registered OAuth clients by client id. There is no dynamic registration.</summary>
     public IDictionary<string, OAuthClientSettings> Clients { get; } =
         new Dictionary<string, OAuthClientSettings>(StringComparer.Ordinal);

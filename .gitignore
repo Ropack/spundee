@@ -79,3 +79,6 @@ packages/spundee_invest/build/
 # the only CSV files allowed in that package.
 packages/spundee_invest/**/*.csv
 !packages/spundee_invest/test/fixtures/*.csv
+
+# Build output of the web frontend (frontend/), served by the server
+/server/src/Spundee.Server/wwwroot/

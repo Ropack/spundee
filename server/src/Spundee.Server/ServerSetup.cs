@@ -13,6 +13,7 @@ using Spundee.Server.Features.Account;
 using Spundee.Server.Features.Health;
 using Spundee.Server.Jobs;
 using Spundee.Server.Secrets;
+using Spundee.Server.Web;
 
 namespace Spundee.Server;
 
@@ -58,6 +59,9 @@ public static class ServerSetup
         // After the database initializer: the auth initializer reads the secret store at start.
         services.AddSpundeeAuth(builder.Configuration, builder.Environment, IsGeneratingOpenApiDocument());
 
+        services.AddSpundeeWebAuth(builder.Configuration);
+        services.TryAddSingleton(new FrontendFiles());
+
         services.AddSingleton<IBlobStore>(new FolderBlobStore(paths.BlobDirectory));
 
         services.AddSpundeeExposure(builder.Configuration);
@@ -102,13 +106,16 @@ public static class ServerSetup
             app.UseSwaggerUI(options => options.SwaggerEndpoint("/openapi/v1.json", "Spundee server"));
         }
 
+        app.UseFrontendCaching();
         app.UseSpundeeAddressRateLimiting();
 
-        // From here on every endpoint requires a token unless it allows anonymous access.
+        // From here on every endpoint requires a token or a web session unless it allows anonymous access.
         app.UseSpundeeAuth();
         app.UseSpundeeClientRateLimiting();
         app.MapHealthEndpoints();
         app.MapAccountEndpoints();
+        app.MapBffEndpoints();
+        app.MapFrontend();
 
         return app;
     }

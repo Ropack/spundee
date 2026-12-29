@@ -1,8 +1,10 @@
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
+using Spundee.Server.Web;
 
 namespace Spundee.Server.Tests;
 
@@ -64,10 +66,22 @@ public sealed class SpundeeServerFactory(
             builder.UseSetting(key, value);
         }
 
-        if (services is not null)
+        // Not the frontend build that may be in the project folder; FrontendHostingTests set their own.
+        if (settings?.ContainsKey(WebHostDefaults.WebRootKey) != true)
         {
-            builder.ConfigureTestServices(services);
+            builder.UseWebRoot(Path.Combine(DataDirectory, "no-frontend"));
+            // In Development the build's asset manifest would bring that folder back.
+            builder.UseSetting(WebHostDefaults.StaticWebAssetsKey, Path.Combine(DataDirectory, "no-manifest.json"));
         }
+
+        builder.ConfigureTestServices(collection =>
+        {
+            // The in-memory server listens on no address; a real one (UseKestrel) does.
+            collection.AddSingleton(sp => sp.GetRequiredService<IServer>() is TestServer server
+                ? new OwnServerTransport(server.CreateHandler(), () => new Uri("http://localhost/"))
+                : OwnServerTransport.Loopback(sp.GetRequiredService<IServer>()));
+            services?.Invoke(collection);
+        });
     }
 
     public override async ValueTask DisposeAsync()
