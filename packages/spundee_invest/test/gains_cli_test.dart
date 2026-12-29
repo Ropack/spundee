@@ -20,6 +20,7 @@ void main() {
   late Day? cnbUntil;
   late DateTime now;
   late List<Map<String, Object?>> baseOrders;
+  String? splitsText;
 
   final cnb = MockClient((request) async {
     final year = int.parse(request.url.queryParameters['year']!);
@@ -40,6 +41,7 @@ void main() {
         CnbRateLoader(httpClient: cnb, directory: null, clock: () => now),
     reportsDirectory: 'R:/reports',
     writeFile: (path, content) => written[path] = content,
+    readSplits: () async => splitsText,
     clock: () => now,
   );
 
@@ -64,6 +66,7 @@ void main() {
 
   setUp(() async {
     cnbUntil = null;
+    splitsText = null;
     now = DateTime.utc(2031, 6, 1);
     api = FakeT212(
       orders: baseOrders = [
@@ -113,6 +116,8 @@ void main() {
       'exemptLots': 0,
       'taxableLots': 2,
       'borderlineLots': 0,
+      'manualSplits': 0,
+      'possibleMissingSplits': 0,
     });
     expect((r['disclaimer']! as String), startsWith('Not tax advice'));
     expect(written.keys, {
@@ -219,5 +224,29 @@ void main() {
     // The same day's gains report cannot convert that sale yet.
     final g = await run(['gains', '--year', '2031']);
     expect((g['error']! as Map)['code'], 'rate_missing');
+  });
+
+  test(
+    "the owner's splits file applies in positions-check and gains",
+    () async {
+      api.positions = [positionItem(isin: 'XS0000000001', quantity: 2.5)];
+      expect((await run(['positions-check']))['mismatch'], 1);
+      splitsText = 'isin,date,ratio\nXS0000000001,2030-06-03,2:1\n';
+      final r = await run(['positions-check']);
+      expect(r['match'], 1, reason: lines.single);
+      expect(r['manualSplits'], 1);
+      final g = await run(['gains', '--year', '2030']);
+      expect((g['counts']! as Map)['manualSplits'], 1);
+      expect(written['R:/reports/gains-2030.txt'], contains("OWNER'S FILE"));
+      expect(lines.single, isNot(contains('XS0000000001')));
+    },
+  );
+
+  test('a bad splits file stops with its line number', () async {
+    api.positions = [];
+    splitsText = 'XS0000000001,2030-06-03\n';
+    final r = await run(['positions-check']);
+    expect((r['error']! as Map)['code'], 'splits_file_invalid');
+    expect(lines.single, isNot(contains('XS0000000001')));
   });
 }

@@ -15,6 +15,7 @@ export 'src/gains.dart';
 export 'src/gains_report.dart';
 export 'src/importer.dart';
 export 'src/invest_store.dart';
+export 'src/manual_splits.dart';
 export 'src/models.dart';
 export 'src/t212_client.dart';
 export 'src/tax_calendar.dart';

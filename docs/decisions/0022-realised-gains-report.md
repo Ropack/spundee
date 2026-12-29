@@ -121,6 +121,22 @@ are below. Implementation options:
   (`unmatched_sale`), a split that does not fit (`split_mismatch`), any other fill type
   (`unsupported_fill_type`), a fill without a price (`missing_price`) or a charge without a
   currency (`missing_charge_currency`; it is not guessed).
+- **Splits the history lacks**: the Trading 212 API does not return every split (the
+  owner's positions check found a 10:1 split with no `STOCK_SPLIT` fill and no raw item; the
+  open quantity was off by exactly the missing factor). The owner lists such splits in a local
+  file outside the repository, `<home>\invest\splits.csv`, as `ISIN,YYYY-MM-DD,NEW:OLD`. Lot
+  matching and `positions-check` apply each one before the fills of its day, scaling the open
+  lots like an imported split; the reports list them with the open quantity before and after.
+  A split that the imported history already has (same ISIN within 7 days) or that the file
+  lists twice stops with `split_duplicate`; a bad line stops with `splits_file_invalid`. No
+  ISIN is hard-coded.
+- **Missing split hint**: `positions-check` cannot see a missing split of a position sold in
+  full. Both commands therefore count neighbouring trades of one ISIN whose split-adjusted
+  prices differ by about a common split ratio of 4 or more (either way, within 10 %) with no
+  split between, and the reports list them. Considered and rejected: ratios 2 and 3 (on the
+  owner's data every such hint was an ordinary price move), and comparing dividend share
+  counts with the open quantity (Trading 212's dividend quantity often differs from the
+  holding without any split).
 - **Which fills, which rates**: `gains --year Y` matches only the fills whose trade day is on or
   before 31 December of Y; later fills cannot change that year's FIFO results, and their rates
   (for example the new year's month-end rate in January) may not be published yet. Only sales
@@ -166,6 +182,10 @@ are below. Implementation options:
   with `unsupported_fill_type` until they are handled (research section 7). A split or reverse
   split that changes the ISIN (common for reverse splits) stops with `split_mismatch`, because
   its SELL and BUY have different ISINs; the lots would need to move to the new ISIN.
+- A split missing from the broker history is found only by the positions check (open
+  positions) or by the price hint (ratios of 4 or more); a missing 2:1 or 3:1 split of a
+  position sold in full can go unnoticed. The hint also fires on large price moves, so the
+  owner checks each one against the company's corporate actions.
 - The published uniform rate table must get the 2026 values when GFŘ publishes them (normally in
   January 2027); until then the computed value is used and flagged.
 - Revisit when another broker is imported (matching scope), when the adviser answers section

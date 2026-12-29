@@ -58,7 +58,7 @@ Every call prints exactly one JSON line on stdout (`{"ok": true, ...}` or
 | `import-csv <file> [--dry-run]` | Imports an activity statement CSV. Reports per kind `added`, `matched` (joined with an API row) and `already` (imported before), `skippedActions` (by action text), the header `columns` and the `unusedColumns`. `--dry-run` keeps nothing. |
 | `list trades\|dividends\|transactions` | Rows, oldest first. Filters: `--year YYYY` (UTC calendar year), `--isin`, `--side BUY\|SELL` (trades), `--type` (dividends, transactions), `--limit`. Each row has `source`: `api`, `csv` or `api+csv`; trades have their `charges`. |
 | `gains --year YYYY` | Realised gains of the sales whose trade day (Europe/Prague) is in the year; only fills up to 31 December of the year are matched, so later trades never block it; see *Gains report*. Prints counts, warning codes and file paths only. |
-| `positions-check [--details]` | Matches all history by quantity (no exchange rates needed) and compares the open lots per ISIN with the current Trading 212 positions (`GET /equity/positions`, needs the `portfolio` scope). Prints `isins`, `match`, `nearMatch` (within 0.000001), `mismatch`, `onlyInOpenLots`, `onlyInPositions`; `--details` writes the per-ISIN differences to `<home>\invest\reports\positions-check.csv`. |
+| `positions-check [--details]` | Matches all history by quantity (no exchange rates needed; the splits file applies) and compares the open lots per ISIN with the current Trading 212 positions (`GET /equity/positions`, needs the `portfolio` scope). Prints `isins`, `match`, `nearMatch` (within 0.000001), `mismatch`, `onlyInOpenLots`, `onlyInPositions`, `manualSplits`, `possibleMissingSplits` (see *Gains report*); `--details` writes the per-ISIN differences to `<home>\invest\reports\positions-check.csv`. |
 | `status` | Counts per kind, source, side and type; raw item counts; last sync per kind and whether the last one did not finish (`unfinished`); CSV import count; `apiFieldNames`: the field names seen in raw API items (names only, never values). |
 
 Error codes: `usage`, `no_terminal`, `key_empty`, `no_key`, `unauthorized` (401), `scope_missing`
@@ -66,7 +66,7 @@ Error codes: `usage`, `no_terminal`, `key_empty`, `no_key`, `unauthorized` (401)
 `file_not_found`, `file_read_failed`, `key_store_corrupt`, `key_store_unreadable`,
 `key_store_write_failed`, `unsupported_platform`, `store_open_failed`, `schema_too_new`,
 `rate_missing`, `unmatched_sale`, `split_mismatch`, `unsupported_fill_type`, `missing_price`,
-`missing_charge_currency`, `internal`.
+`missing_charge_currency`, `splits_file_invalid`, `split_duplicate`, `internal`.
 
 ## Location
 
@@ -76,6 +76,7 @@ Error codes: `usage`, `no_terminal`, `key_empty`, `no_key`, `unauthorized` (401)
 | API key (DPAPI) | `<home>\invest\trading212-key.dpapi` |
 | ČNB rate cache | `<home>\invest\cnb\daily-<year>.json` |
 | Gains reports | `<home>\invest\reports\gains-<year>[-fxfee].txt\|csv\|json` |
+| Splits the history lacks (owner) | `<home>\invest\splits.csv` |
 
 `<home>` is `SPUNDEE_LEDGER_HOME` when set, otherwise `%APPDATA%\spundee`, the same home as the
 ledger CLI and the entry record store. Nothing here is ever written to the repository; real
@@ -160,6 +161,22 @@ and `--eu-lag N` (default 2), `--borderline-days N` (default 3).
 - FIFO per ISIN over the whole history; a split (`STOCK_SPLIT` SELL and BUY) scales the open
   lots and keeps their cost and acquisition day. A sale without an open lot, a split that does
   not fit, or another fill type stops the report with an error.
+- **Splits the history lacks.** The Trading 212 API does not return every split (one real 10:1
+  split had no `STOCK_SPLIT` fill and no raw item at all). Add such a split to
+  `<home>\invest\splits.csv`, one per line as `ISIN,YYYY-MM-DD,NEW:OLD` (the date is the first
+  trade day on the new share count; `10:1` = ten new shares for one old; a header line starting
+  with `isin` and `#` comments are allowed). `gains` and `positions-check` apply it before the
+  fills of that day, the reports list it with the open quantity before and after, and both
+  print the `manualSplits` count. A line that does not parse stops with `splits_file_invalid`
+  (naming the line number); a split that the imported history already has, or that the file
+  lists twice (same ISIN within 7 days), stops with `split_duplicate`.
+- **Missing split hint.** `positions-check` finds a missing split only while the position is
+  open. For positions sold in full, both commands count `possibleMissingSplits`: neighbouring
+  trades of one ISIN whose split-adjusted prices differ by about 4, 5, 6, 8, 10, 15, 20, 25, 30,
+  50 or 100 times (either way, within 10 %) with no split between. The reports list them. It is
+  a hint: a large price move also triggers it, and 2:1 and 3:1 splits are not detected (prices
+  often double between trades months apart). Check each hint against the company's corporate
+  actions and add real splits to the splits file.
 - Trade day = Europe/Prague date of the fill. Both CZK methods are computed: the ČNB daily rate
   of each leg's trade day, and the uniform rate of each leg's year (published GFŘ value when
   known, otherwise computed from the month-end ČNB rates and flagged).

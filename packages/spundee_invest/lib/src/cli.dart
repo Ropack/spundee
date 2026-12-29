@@ -16,6 +16,7 @@ import 'gains.dart';
 import 'gains_report.dart';
 import 'importer.dart';
 import 'invest_store.dart';
+import 'manual_splits.dart';
 import 'models.dart';
 import 't212_client.dart';
 import 'tax_calendar.dart';
@@ -62,6 +63,7 @@ class InvestCli {
     this.rateLoader,
     this.reportsDirectory,
     this.writeFile,
+    this.readSplits,
     DateTime Function()? clock,
   }) : clock = clock ?? DateTime.now;
 
@@ -88,6 +90,15 @@ class InvestCli {
   /// Writes a report file; `null` writes nothing (the paths are still
   /// reported).
   final void Function(String path, String content)? writeFile;
+
+  /// Reads the owner's splits file (`ISIN,YYYY-MM-DD,NEW:OLD` per line);
+  /// returns `null` when there is none. `null` means no splits file.
+  final Future<String?> Function()? readSplits;
+
+  Future<List<ManualSplit>> _manualSplits() async {
+    final text = await readSplits?.call();
+    return text == null ? const [] : parseManualSplits(text);
+  }
 
   final DateTime Function() clock;
 
@@ -322,11 +333,15 @@ class InvestCli {
       for (final f in fills) ...[f.tradeDay.year, f.tradeDay.year - 1],
       year,
     };
+    final splits = await _manualSplits();
     final loader =
         rateLoader?.call() ??
         CnbRateLoader(httpClient: httpClient, directory: null, clock: clock);
     final rates = await loader.load(years);
-    return (matchLots(fills, rates, settings: settings), rates);
+    return (
+      matchLots(fills, rates, settings: settings, manualSplits: splits),
+      rates,
+    );
   }
 
   Future<Map<String, Object?>> _gains(List<String> args) async {
@@ -402,7 +417,11 @@ class InvestCli {
       positions[isin] = (positions[isin] ?? Dec.zero) + Dec.from(quantity);
     }
     // Quantities only: no exchange rate is needed.
-    final open = matchQuantities(_fills(openStore())).openQuantities;
+    final matching = matchQuantities(
+      _fills(openStore()),
+      manualSplits: await _manualSplits(),
+    );
+    final open = matching.openQuantities;
     final isins = {...positions.keys, ...open.keys};
     var match = 0;
     var nearMatch = 0;
@@ -436,6 +455,10 @@ class InvestCli {
       'mismatch': mismatch,
       'onlyInOpenLots': onlyLots,
       'onlyInPositions': onlyPositions,
+      'manualSplits': matching.manualSplits.length,
+      // Hints for splits missing from the history, also of positions sold
+      // in full, which the comparison above cannot see.
+      'possibleMissingSplits': matching.possibleMissingSplits.length,
       'requests': client.stats.toJson(),
       if (details)
         'detailsFile': _report('positions-check.csv', '${lines.join('\n')}\n'),

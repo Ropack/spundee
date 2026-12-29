@@ -82,6 +82,7 @@ class GainsReport {
       'unknown_market_lag_assumed',
     if (totals.values.any((t) => t.largeExemptSales.isNotEmpty))
       'exempt_income_over_5m_report_duty',
+    if (matching.possibleMissingSplits.isNotEmpty) 'possible_missing_split',
   ];
 
   Map<String, int> get counts {
@@ -92,6 +93,8 @@ class GainsReport {
       'exemptLots': lots.where((l) => l.exempt).length,
       'taxableLots': lots.where((l) => !l.exempt).length,
       'borderlineLots': lots.where((l) => l.timeTest.borderline).length,
+      'manualSplits': matching.manualSplits.length,
+      'possibleMissingSplits': matching.possibleMissingSplits.length,
     };
   }
 
@@ -116,6 +119,10 @@ class GainsReport {
     'counts': counts,
     'warnings': warnings,
     'unclassifiedFees': matching.unclassifiedFees,
+    'manualSplits': [for (final m in matching.manualSplits) m.toJson()],
+    'possibleMissingSplits': [
+      for (final p in matching.possibleMissingSplits) p.toJson(),
+    ],
     'uniformRates': [for (final r in uniformRates) r.toJson()],
     'totals': {for (final e in totals.entries) e.key.name: e.value.toJson()},
     'sales': [for (final s in sales) s.toJson()],
@@ -286,6 +293,26 @@ class GainsReport {
           '${(j['largeExemptSales']! as List).length}',
         )
         ..writeln();
+    }
+    if (matching.manualSplits.isNotEmpty) {
+      b.writeln("SPLITS FROM THE OWNER'S FILE (not in the broker history)");
+      for (final m in matching.manualSplits) {
+        b.writeln(
+          '  ${m.split.isin} ${m.split.day} ${m.split.ratio}: open '
+          '${m.openBefore} -> ${m.openAfter}',
+        );
+      }
+      b.writeln();
+    }
+    if (matching.possibleMissingSplits.isNotEmpty) {
+      b.writeln(
+        'POSSIBLE MISSING SPLITS (price change near a split ratio, no split '
+        'recorded; check and add to the splits file if real)',
+      );
+      for (final p in matching.possibleMissingSplits) {
+        b.writeln('  ${p.isin} ${p.fromDay} -> ${p.toDay} about ${p.ratio}');
+      }
+      b.writeln();
     }
     b.writeln('UNIFORM RATES USED');
     for (final r in uniformRates) {

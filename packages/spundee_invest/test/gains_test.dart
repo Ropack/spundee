@@ -722,4 +722,170 @@ void main() {
       );
     });
   });
+
+  group("owner's splits file", () {
+    ManualSplit split(String day, String newShares, String oldShares) =>
+        ManualSplit('XS0000000001', Day.parse(day), d(newShares), d(oldShares));
+    Matcher code(String c) =>
+        throwsA(isA<InvestException>().having((e) => e.code, 'code', c));
+
+    test('a 10:1 split scales the open lots and keeps cost', () {
+      final m = matchLots(
+        [
+          fill('BUY', '1', '1000', '2030-03-04T15:00:00Z'),
+          fill('BUY', '5', '110', '2030-07-01T15:00:00Z'),
+          fill('SELL', '12', '120', '2030-09-02T15:00:00Z'),
+        ],
+        standardRates,
+        manualSplits: [split('2030-06-10', '10', '1')],
+      );
+      final [a, b] = m.sales.single.lots;
+      expect(a.quantity, d('10'));
+      expect(a.purchaseCostCzk(daily), d('20000')); // 1 000 USD at 20
+      expect('${a.timeTest.acquisitionDay}', '2030-03-05');
+      expect(b.quantity, d('2'));
+      expect(m.openLots.single.quantity, d('3'));
+      final applied = m.manualSplits.single;
+      expect(applied.openBefore, d('1'));
+      expect(applied.openAfter, d('10'));
+      expect(m.possibleMissingSplits, isEmpty);
+    });
+
+    test('it applies before the fills of its day; quantities too', () {
+      final fills = [
+        fill('BUY', '2', '100', '2030-03-04T15:00:00Z'),
+        fill('SELL', '6', '50', '2030-06-10T08:00:00Z'),
+      ];
+      final splits = [split('2030-06-10', '3', '1')];
+      final m = matchQuantities(fills, manualSplits: splits);
+      expect(m.sales.single.lots.single.quantity, d('6'));
+      expect(m.openLots, isEmpty);
+    });
+
+    test('a 1:10 reverse split after the last fill changes the open total', () {
+      final m = matchQuantities(
+        [fill('BUY', '25', '1', '2030-03-04T15:00:00Z')],
+        manualSplits: [split('2030-08-01', '1', '10')],
+      );
+      expect(m.openQuantities.values.single, d('2.5'));
+    });
+
+    test('a split of a position sold in full changes nothing', () {
+      final m = matchQuantities(
+        [
+          fill('BUY', '1', '100', '2030-03-04T15:00:00Z'),
+          fill('SELL', '1', '100', '2030-04-04T15:00:00Z'),
+        ],
+        manualSplits: [split('2030-06-10', '2', '1')],
+      );
+      expect(m.openLots, isEmpty);
+      expect(m.manualSplits.single.openBefore.isZero, isTrue);
+    });
+
+    test('a split the history already has stops with split_duplicate', () {
+      final fills = [
+        fill('BUY', '1', '100', '2030-03-04T15:00:00Z'),
+        fill(
+          'SELL',
+          '1',
+          '100',
+          '2030-06-03T12:00:00Z',
+          fillType: 'STOCK_SPLIT',
+        ),
+        fill('BUY', '4', '25', '2030-06-03T12:00:00Z', fillType: 'STOCK_SPLIT'),
+      ];
+      expect(
+        () => matchQuantities(
+          fills,
+          manualSplits: [split('2030-06-05', '4', '1')],
+        ),
+        code('split_duplicate'),
+      );
+      expect(
+        () => matchQuantities(
+          fills.take(1),
+          manualSplits: [
+            split('2030-06-05', '4', '1'),
+            split('2030-06-05', '4', '1'),
+          ],
+        ),
+        code('split_duplicate'),
+      );
+    });
+
+    test('parse: header, comments, ratios; bad lines name the line', () {
+      final splits = parseManualSplits(
+        'isin,date,ratio\r\n# a comment\n\nXS0000000001, 2030-06-10, 10:1\n'
+        'XS0000000002,2030-07-01,1:20\n',
+      );
+      expect(splits.map((s) => '${s.isin} ${s.day} ${s.ratio}'), [
+        'XS0000000001 2030-06-10 10:1',
+        'XS0000000002 2030-07-01 1:20',
+      ]);
+      for (final bad in [
+        'XS0000000001,2030-06-10',
+        'nope,2030-06-10,10:1',
+        'XS0000000001,2030-13-10,10:1',
+        'XS0000000001,2030-06-10,10',
+        'XS0000000001,2030-06-10,0:1',
+        'XS0000000001,2030-06-10,2:2',
+      ]) {
+        expect(
+          () => parseManualSplits('# x\n$bad\n'),
+          throwsA(
+            isA<InvestException>()
+                .having((e) => e.code, 'code', 'splits_file_invalid')
+                .having((e) => e.message, 'message', contains('Line 2')),
+          ),
+          reason: bad,
+        );
+      }
+    });
+  });
+
+  group('missing split hint', () {
+    test(
+      'a price drop near 10:1 between trades is flagged, also when sold',
+      () {
+        final m = matchQuantities([
+          fill('BUY', '1', '1000', '2030-03-04T15:00:00Z'),
+          fill('SELL', '1', '1000', '2030-04-04T15:00:00Z'),
+          fill('BUY', '3', '103', '2030-07-01T15:00:00Z'),
+          fill('SELL', '3', '110', '2030-08-01T15:00:00Z'),
+        ]);
+        final hint = m.possibleMissingSplits.single;
+        expect(
+          '${hint.fromDay} ${hint.toDay} ${hint.ratio}',
+          '2030-04-04 2030-07-01 10:1',
+        );
+      },
+    );
+
+    test('a price rise near a 1:5 reverse split is flagged', () {
+      final m = matchQuantities([
+        fill('BUY', '10', '2', '2030-03-04T15:00:00Z'),
+        fill('BUY', '1', '10.5', '2030-07-01T15:00:00Z'),
+      ]);
+      expect(m.possibleMissingSplits.single.ratio, '1:5');
+    });
+
+    test('no hint across an imported split, or for ordinary moves', () {
+      final m = matchQuantities([
+        fill('BUY', '1', '100', '2030-03-04T15:00:00Z'),
+        fill(
+          'SELL',
+          '1',
+          '100',
+          '2030-06-03T12:00:00Z',
+          fillType: 'STOCK_SPLIT',
+        ),
+        fill('BUY', '4', '25', '2030-06-03T12:00:00Z', fillType: 'STOCK_SPLIT'),
+        fill('BUY', '1', '26', '2030-07-01T15:00:00Z'),
+        fill('BUY', '1', '40', '2030-08-01T15:00:00Z'),
+        fill('BUY', '1', '80', '2030-09-02T15:00:00Z'), // doubled: no hint
+        fill('BUY', '1', '27', '2030-10-01T15:00:00Z'), // a third: no hint
+      ]);
+      expect(m.possibleMissingSplits, isEmpty);
+    });
+  });
 }

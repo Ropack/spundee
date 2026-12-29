@@ -64,6 +64,9 @@ class InvestLocation {
 
   /// Gains reports and position check details (ADR-0022).
   String get reportsDirectory => '$directory${_sep}reports';
+
+  /// The owner's splits that the broker history lacks (ADR-0022).
+  String get splitsFile => '$directory${_sep}splits.csv';
 }
 
 class InvestStore {

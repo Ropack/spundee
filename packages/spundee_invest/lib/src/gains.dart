@@ -9,6 +9,7 @@ library;
 import 'cnb_rates.dart';
 import 'decimal.dart';
 import 'errors.dart';
+import 'manual_splits.dart';
 import 'tax_calendar.dart';
 import 'values.dart';
 
@@ -345,7 +346,22 @@ class OpenLot {
 
 /// Everything matched over the whole history.
 class LotMatching {
-  LotMatching(this.sales, this.openLots, this.unclassifiedFees);
+  LotMatching(
+    this.sales,
+    this.openLots,
+    this.unclassifiedFees, {
+    this.manualSplits = const [],
+    this.possibleMissingSplits = const [],
+  });
+
+  /// The owner's splits and the open quantity each one changed.
+  final List<AppliedManualSplit> manualSplits;
+
+  /// Neighbouring trades of one ISIN whose prices differ by about a common
+  /// split ratio with no split between them: a hint that a split is
+  /// missing, also for positions sold in full (`positions-check` cannot see
+  /// those).
+  final List<PossibleMissingSplit> possibleMissingSplits;
 
   final List<SaleResult> sales;
   final List<OpenLot> openLots;
@@ -362,6 +378,64 @@ class LotMatching {
     }
     return result;
   }
+}
+
+/// A [ManualSplit] as the matching applied it.
+class AppliedManualSplit {
+  AppliedManualSplit(this.split, this.openBefore, this.openAfter);
+
+  final ManualSplit split;
+
+  /// Open quantity of the ISIN just before and after the split; both zero
+  /// when nothing was held.
+  final Dec openBefore;
+  final Dec openAfter;
+
+  Map<String, Object?> toJson() => {
+    ...split.toJson(),
+    'openBefore': openBefore.toString(),
+    'openAfter': openAfter.toString(),
+  };
+}
+
+/// Two neighbouring trades of one ISIN whose split-adjusted prices differ
+/// by about [ratio] (for example 10 for a 10:1 split that is missing).
+class PossibleMissingSplit {
+  PossibleMissingSplit(this.isin, this.fromDay, this.toDay, this.ratio);
+
+  final String isin;
+  final Day fromDay;
+  final Day toDay;
+
+  /// The common split ratio the price change is close to; below 1 for a
+  /// price that rose (a reverse split).
+  final String ratio;
+
+  Map<String, Object?> toJson() => {
+    'isin': isin,
+    'fromDay': '$fromDay',
+    'toDay': '$toDay',
+    'ratio': ratio,
+  };
+}
+
+/// Split ratios checked by the missing split hint. 2 and 3 are left out:
+/// prices often double or triple between two trades months apart, and on
+/// real data those were all false hints.
+const _commonSplitRatios = [4, 5, 6, 8, 10, 15, 20, 25, 30, 50, 100];
+
+/// The common split ratio [before] / [after] is within 10 % of, if any; a
+/// negative result means the price rose (a reverse split).
+int? _nearSplitRatio(Dec before, Dec after) {
+  final b = double.tryParse('$before') ?? 0;
+  final a = double.tryParse('$after') ?? 0;
+  if (a <= 0 || b <= 0) return null;
+  final r = b / a;
+  final n = r >= 1 ? r : 1 / r;
+  for (final k in _commonSplitRatios) {
+    if ((n - k).abs() <= k * 0.1) return r >= 1 ? k : -k;
+  }
+  return null;
 }
 
 /// An amount of a lot that is consumed in proportion to quantity; the last
@@ -424,22 +498,30 @@ class _AveragePool {
 /// `split_mismatch` when a split does not fit the open position,
 /// `unsupported_fill_type` for fill types other than `TRADE` and
 /// `STOCK_SPLIT`, `missing_price` for a trade without a price.
+///
+/// [manualSplits] are the owner's splits the history lacks; each applies
+/// before the fills of its day. One that duplicates an imported split (same
+/// ISIN within 7 days) or another manual split throws `split_duplicate`.
 LotMatching matchLots(
   Iterable<Fill> fills,
   CnbRates rates, {
   GainsSettings settings = const GainsSettings(),
-}) => _matchLots(fills, rates, settings);
+  List<ManualSplit> manualSplits = const [],
+}) => _matchLots(fills, rates, settings, manualSplits);
 
 /// Matches like [matchLots] but converts nothing to CZK, so it needs no
 /// exchange rate: every CZK value in the result is zero. Use it for the open
 /// quantities only (the positions check).
-LotMatching matchQuantities(Iterable<Fill> fills) =>
-    _matchLots(fills, null, const GainsSettings());
+LotMatching matchQuantities(
+  Iterable<Fill> fills, {
+  List<ManualSplit> manualSplits = const [],
+}) => _matchLots(fills, null, const GainsSettings(), manualSplits);
 
 LotMatching _matchLots(
   Iterable<Fill> fills,
   CnbRates? rates,
   GainsSettings settings,
+  List<ManualSplit> manualSplits,
 ) {
   final ordered = fills.toList()
     ..sort((a, b) {
@@ -474,18 +556,71 @@ LotMatching _matchLots(
   }
   final appliedSplits = <String>{};
 
+  // The owner's splits, checked against the imported ones and each other.
+  final manual = [...manualSplits]..sort((a, b) => a.day.compareTo(b.day));
+  for (var i = 0; i < manual.length; i++) {
+    final m = manual[i];
+    bool near(Day d) => d.daysUntil(m.day).abs() <= 7;
+    final imported = splitGroups.values.any(
+      (g) => g.first.isin == m.isin && near(g.first.tradeDay),
+    );
+    final twice = manual.take(i).any((o) => o.isin == m.isin && near(o.day));
+    if (imported || twice) {
+      throw InvestException(
+        'split_duplicate',
+        'The splits file has a split of ${m.isin} on ${m.day} that '
+            '${imported ? 'the imported history already has' : 'it lists twice'}'
+            ' (within 7 days). Remove it from the splits file.',
+      );
+    }
+  }
+  final appliedManual = <AppliedManualSplit>[];
+  var nextManual = 0;
+
+  // Missing split hint: the last trade price per ISIN and the split factor
+  // since that trade.
+  final lastTrade = <String, ({Dec price, String? currency, Day day})>{};
+  final factorSince = <String, Dec>{};
+  final possible = <PossibleMissingSplit>[];
+
+  void refreshPool(String isin) {
+    final pool = averages[isin];
+    if (pool != null) {
+      pool.quantity = sumDec((lots[isin] ?? []).map((l) => l.remaining));
+    }
+  }
+
+  void applyManual(ManualSplit m) {
+    final open = lots[m.isin] ?? [];
+    final before = sumDec(open.map((l) => l.remaining));
+    final after = before * m.newShares / m.oldShares;
+    if (before.isPositive) _scaleLots(open, before, after);
+    refreshPool(m.isin);
+    factorSince[m.isin] =
+        (factorSince[m.isin] ?? Dec.one) * m.newShares / m.oldShares;
+    appliedManual.add(AppliedManualSplit(m, before, after));
+  }
+
   for (final fill in ordered) {
+    while (nextManual < manual.length &&
+        !(fill.tradeDay < manual[nextManual].day)) {
+      applyManual(manual[nextManual++]);
+    }
     switch (fill.fillType) {
       case 'STOCK_SPLIT':
         final key = '${fill.isin}|${fill.tradeDay}';
         if (appliedSplits.add(key)) {
-          _applySplit(fill.isin, splitGroups[key]!, lots[fill.isin] ?? []);
-          final pool = averages[fill.isin];
-          if (pool != null) {
-            pool.quantity = sumDec(
-              (lots[fill.isin] ?? []).map((l) => l.remaining),
-            );
-          }
+          final group = splitGroups[key]!;
+          _applySplit(fill.isin, group, lots[fill.isin] ?? []);
+          refreshPool(fill.isin);
+          final out = sumDec(
+            group.where((f) => !f.isBuy).map((f) => f.quantity),
+          );
+          final into = sumDec(
+            group.where((f) => f.isBuy).map((f) => f.quantity),
+          );
+          factorSince[fill.isin] =
+              (factorSince[fill.isin] ?? Dec.one) * into / out;
         }
         continue;
       case 'TRADE':
@@ -506,6 +641,25 @@ LotMatching _matchLots(
       );
     }
     final day = fill.tradeDay;
+    final last = lastTrade[fill.isin];
+    if (last != null && last.currency == currency) {
+      final k = _nearSplitRatio(
+        last.price / (factorSince[fill.isin] ?? Dec.one),
+        price,
+      );
+      if (k != null) {
+        possible.add(
+          PossibleMissingSplit(
+            fill.isin,
+            last.day,
+            day,
+            k > 0 ? '$k:1' : '1:${-k}',
+          ),
+        );
+      }
+    }
+    lastTrade[fill.isin] = (price: price, currency: currency, day: day);
+    factorSince[fill.isin] = Dec.one;
     for (final c in fill.charges) {
       if (classifyFee(c.name, buy: fill.isBuy) == FeeTreatment.unclassified) {
         final k = '${fill.side} ${c.name}';
@@ -636,18 +790,28 @@ LotMatching _matchLots(
     );
   }
 
-  return LotMatching(sales, [
-    for (final e in lots.entries)
-      for (final l in e.value)
-        if (l.remaining.isPositive)
-          OpenLot(
-            e.key,
-            l.fill.ticker,
-            l.fill.id,
-            l.fill.tradeDay,
-            l.remaining,
-          ),
-  ], unclassified);
+  while (nextManual < manual.length) {
+    applyManual(manual[nextManual++]);
+  }
+
+  return LotMatching(
+    sales,
+    [
+      for (final e in lots.entries)
+        for (final l in e.value)
+          if (l.remaining.isPositive)
+            OpenLot(
+              e.key,
+              l.fill.ticker,
+              l.fill.id,
+              l.fill.tradeDay,
+              l.remaining,
+            ),
+    ],
+    unclassified,
+    manualSplits: appliedManual,
+    possibleMissingSplits: possible,
+  );
 }
 
 /// Applies a split: the open quantity must equal the split's SELL quantity;
@@ -666,6 +830,12 @@ void _applySplit(String isin, List<Fill> group, List<_Lot> open) {
           '$into shares, but $held are open.',
     );
   }
+  _scaleLots(open, out, into);
+}
+
+/// Scales the open lots from [out] to [into] shares in total, keeping cost,
+/// fees and acquisition day; the last lot takes the remainder.
+void _scaleLots(List<_Lot> open, Dec out, Dec into) {
   var assigned = Dec.zero;
   for (var i = 0; i < open.length; i++) {
     final lot = open[i];
