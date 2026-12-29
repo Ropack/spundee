@@ -37,8 +37,12 @@ SPUNDEE_ORIGIN=http://localhost:5173 dotnet run --project tests/Spundee.Server.D
 cd ../frontend && pnpm dev          # in a second console; open http://localhost:5173
 ```
 
-Without `SPUNDEE_ORIGIN` it serves the last `pnpm build` on <http://localhost:5081>. It answers to
-`localhost` only and must never be published. Stop it with Ctrl+C, so it deletes its data folder.
+Without `SPUNDEE_ORIGIN` it serves the last `pnpm build` on <http://localhost:5081>. Run `pnpm build`
+first and then build or start the server: a server built before it does not know the new files and
+shows a blank page.
+
+The host answers to `localhost` only and must never be published. Stop it with Ctrl+C, so it
+deletes its data folder.
 To use another server, start Vite with `SPUNDEE_SERVER=http://localhost:5080`; that server's
 `Spundee:Auth:Issuer` must then be `http://localhost:5173`.
 

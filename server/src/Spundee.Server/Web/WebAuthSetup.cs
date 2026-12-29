@@ -182,9 +182,10 @@ internal static class WebAuthSetup
     }
 
     /// <summary>
-    /// Ends the session the browser still has, right before the new sign-in is stored. The cookie
-    /// handler would otherwise put the new user into the old session, under a key that an old
-    /// copy of the cookie also holds. (The strict cookie is normally not sent on this request.)
+    /// Ends the old session if the browser sends its cookie, right before the new sign-in is stored.
+    /// The cookie handler would otherwise put the new user into the old session, under a key that an
+    /// old copy of the cookie also holds. Browsers normally do not send the strict cookie on this
+    /// request; the new sign-in then gets a new key and the old session stays until its limits.
     /// </summary>
     private static async Task RemoveOldSessionAsync(HttpContext context)
     {

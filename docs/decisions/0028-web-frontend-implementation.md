@@ -65,9 +65,12 @@ the server. Building it raised three more:
   `install-service.ps1` is elevated, so it only checks that the build is there and up to date.
 - **Sessions** are kept in memory. A session ends after 12 hours without use and at most 7 days
   after the sign-in (`Spundee:Web:IdleTimeout`, `Spundee:Web:MaxLifetime`). Every sign-in gets a
-  new session key and ends the session the browser had. The access token is
-  refreshed on the server, once for parallel requests. The refresh is what applies the allow-list
-  and revocations to a running session, so both take effect within 15 minutes, as for the app.
+  new session key. It ends the old session only if the browser sends its cookie. Browsers normally
+  do not, because the cookie is `SameSite=Strict` and the sign-in comes back from another site, so
+  after a second sign-in without a sign-out the old session stays valid until one of these limits.
+  The access token is refreshed on the server, once for parallel requests. The refresh is
+  what applies the allow-list and revocations to a running session, so both take effect within 15
+  minutes, as for the app.
 - **Cookie**: `__Host-Http-spundee-web`, with the attributes of ADR-0023. Browsers that do not
   know the `__Host-Http-` prefix apply the `__Host-` rules. It is a browser session cookie.
 - **CSRF**: the check is part of cookie authentication. Without the `X-Spundee-Csrf` header the
