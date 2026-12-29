@@ -54,8 +54,10 @@ public static class ExposureSetup
 
     /// <summary>
     /// Adds the middleware. Call first in the pipeline: everything after it sees the client's
-    /// scheme and address. Authentication, when added (TREK-26), belongs before
-    /// <see cref="UseSpundeeRateLimiting"/> so the per-client limit can see the identity.
+    /// scheme and address. <see cref="UseSpundeeRateLimiting"/> runs before authentication
+    /// (TREK-26): OpenIddict answers token, revocation and discovery requests, and the Google
+    /// handler its callback, inside the authentication step. So the per-client limit does not
+    /// see an identity yet; a second limiter after authentication is TREK-117.
     /// </summary>
     public static WebApplication UseSpundeeExposure(this WebApplication app)
     {

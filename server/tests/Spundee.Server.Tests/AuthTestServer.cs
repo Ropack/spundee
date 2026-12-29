@@ -14,7 +14,7 @@ namespace Spundee.Server.Tests;
 /// <summary>
 /// The server with sign-in configured against <see cref="FakeGoogle"/>: a Google client id, a
 /// fake client secret, the allow-list from <paramref name="allowedSubjects"/> (the owner by
-/// default), and no refresh token reuse leeway so rotation is observable at once.
+/// default), and a clock the tests can move forward.
 /// </summary>
 public sealed class AuthTestServer : IAsyncDisposable
 {
@@ -23,6 +23,9 @@ public sealed class AuthTestServer : IAsyncDisposable
     public const string AppRedirectUri = "http://127.0.0.1:51234/oauth2redirect";
 
     public FakeGoogle Google { get; } = new();
+
+    /// <summary>The OAuth server's clock: real time plus <see cref="ShiftableClock.Offset"/>.</summary>
+    public ShiftableClock Clock { get; } = new();
 
     public SpundeeServerFactory Factory { get; }
 
@@ -73,7 +76,8 @@ public sealed class AuthTestServer : IAsyncDisposable
 
                     options.Backchannel = new HttpClient(Google);
                 });
-                services.PostConfigure<OpenIddictServerOptions>(options => options.RefreshTokenReuseLeeway = TimeSpan.Zero);
+                // The production reuse leeway stays; tests move the server's clock past it.
+                services.PostConfigure<OpenIddictServerOptions>(options => options.TimeProvider = Clock);
             });
     }
 
@@ -242,4 +246,12 @@ public sealed class AuthTestServer : IAsyncDisposable
 
     public static async Task<T?> ReadJsonAsync<T>(HttpResponseMessage response) =>
         await response.Content.ReadFromJsonAsync<T>(TestContext.Current.CancellationToken);
+}
+
+/// <summary>System time moved forward by <see cref="Offset"/>.</summary>
+public sealed class ShiftableClock : TimeProvider
+{
+    public TimeSpan Offset { get; set; }
+
+    public override DateTimeOffset GetUtcNow() => System.GetUtcNow() + Offset;
 }

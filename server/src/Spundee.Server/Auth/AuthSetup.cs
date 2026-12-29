@@ -88,9 +88,12 @@ internal static class AuthSetup
                 options.RegisterResources(server.ApiResource, server.McpResource);
 
                 // Refresh tokens rotate (OpenIddict's rolling refresh tokens, the default): each
-                // use returns a new one, and reusing a redeemed one revokes the whole chain.
+                // use returns a new one. A redeemed one still works within the reuse leeway (a
+                // client that lost the response can retry); used again after it, the whole chain
+                // is revoked.
                 options.SetAccessTokenLifetime(settings.AccessTokenLifetime)
                     .SetRefreshTokenLifetime(settings.RefreshTokenLifetime)
+                    .SetRefreshTokenReuseLeeway(settings.RefreshTokenReuseLeeway)
                     .SetAuthorizationCodeLifetime(TimeSpan.FromMinutes(2));
 
                 var aspNetCore = options.UseAspNetCore()
@@ -108,7 +111,11 @@ internal static class AuthSetup
                 // token stops working at once.
                 options.UseLocalServer();
                 options.EnableTokenEntryValidation();
-                options.UseAspNetCore();
+                // The Authorization header only (OAuth 2.1, and bearer_methods_supported in the
+                // RFC 9728 metadata): a token in a URL ends up in browser history and proxy logs.
+                options.UseAspNetCore()
+                    .DisableAccessTokenExtractionFromQueryString()
+                    .DisableAccessTokenExtractionFromBodyForm();
             });
 
         services.AddAuthentication()

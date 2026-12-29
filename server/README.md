@@ -75,6 +75,7 @@ registry key, written by `deploy/set-service-setting.ps1`, so a publish never ov
 | `Spundee:Auth:AllowedGoogleSubjects:<n>` | none | Google account subjects allowed to sign in (the owner and the partner). |
 | `Spundee:Auth:Clients:<client id>` | see `appsettings.json` | The pre-registered OAuth clients. |
 | `Spundee:Auth:AccessTokenLifetime`, `Spundee:Auth:RefreshTokenLifetime` | `00:15:00`, `30.00:00:00` | Token lifetimes. |
+| `Spundee:Auth:RefreshTokenReuseLeeway` | `00:00:30` | How long a redeemed refresh token still works (a retry after a lost response). |
 
 Outside Development the server refuses to start without a Data Protection certificate. In
 Development without one the key ring is stored unencrypted (Data Protection logs a warning).
@@ -97,7 +98,7 @@ stable subject (`sub`) with a verified e-mail address, never on the e-mail addre
 | `/.well-known/openid-configuration`, `/.well-known/oauth-authorization-server` | Server metadata (the same document) |
 | `/.well-known/jwks` | Public token signing key |
 | `/connect/authorize` | Authorization (code flow, PKCE `S256` required, `plain` refused) |
-| `/connect/token` | Code exchange and refresh (refresh tokens rotate; reusing a used one revokes the chain) |
+| `/connect/token` | Code exchange and refresh (refresh tokens rotate; reusing a used one after 30 seconds revokes the chain) |
 | `/connect/revoke` | Sign-out: revoke a refresh or access token |
 | `/signin-google` | Google's redirect back to the server |
 | `/.well-known/oauth-protected-resource/mcp` | Protected resource metadata of `/mcp` (RFC 9728) |
@@ -119,7 +120,11 @@ A loopback redirect registered without a port matches any port (RFC 8252). Each 
 own token audience: `<issuer>/api` and `<issuer>/mcp`. A client asks for one with the scope `api`
 or `mcp`, or with the resource indicator (RFC 8707). A token for `/mcp` gets 401 on the app API.
 Access tokens last 15 minutes and are checked against the token table, so a revoked one stops
-working at once. Refresh tokens last 30 days from their last use.
+working at once. They are accepted in the `Authorization: Bearer` header only, never in the
+query string or a form body. Refresh tokens last 30 days from their last use and rotate: every
+refresh returns a new one. A redeemed refresh token still works for 30 seconds
+(`Spundee:Auth:RefreshTokenReuseLeeway`), so a client that lost the response can retry; used
+again after that, the server revokes the whole chain.
 
 The token signing and encryption keys (`oauth.signing-key`, `oauth.encryption-key`) and the
 BFF's client secret (`oauth.client-secret.spundee-web`) are created by the server on its first

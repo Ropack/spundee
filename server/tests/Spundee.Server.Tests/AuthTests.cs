@@ -219,6 +219,42 @@ public sealed class AuthTests
     }
 
     [Fact]
+    public async Task Access_token_works_in_the_authorization_header_only()
+    {
+        await using var server = new AuthTestServer();
+        using var browser = server.CreateBrowser();
+        var token = (await SignInAsync(browser, "spundee-app", AppRedirectUri, AppScope))
+            .GetProperty("access_token").GetString()!;
+
+        using (var header = await GetMeAsync(browser, token))
+        {
+            Assert.Equal(HttpStatusCode.OK, header.StatusCode);
+        }
+
+        using (var query = await browser.GetAsync("/api/me?access_token=" + Uri.EscapeDataString(token), Ct))
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized, query.StatusCode);
+        }
+
+        using var form = new FormUrlEncodedContent(new Dictionary<string, string> { ["access_token"] = token });
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/me") { Content = form };
+        using var body = await browser.SendAsync(request, Ct);
+        Assert.Equal(HttpStatusCode.Unauthorized, body.StatusCode);
+    }
+
+    [Fact]
+    public async Task Production_settings_keep_the_refresh_token_reuse_leeway()
+    {
+        await using var server = new AuthTestServer("Production");
+
+        var options = server.Factory.Services.GetRequiredService<IOptionsMonitor<OpenIddict.Server.OpenIddictServerOptions>>().CurrentValue;
+
+        Assert.Equal(TimeSpan.FromSeconds(30), options.RefreshTokenReuseLeeway);
+        Assert.Equal(TimeSpan.FromMinutes(15), options.AccessTokenLifetime);
+        Assert.Equal(TimeSpan.FromDays(30), options.RefreshTokenLifetime);
+    }
+
+    [Fact]
     public async Task Paths_without_an_endpoint_need_a_token_too()
     {
         await using var server = new AuthTestServer();
@@ -275,7 +311,13 @@ public sealed class AuthTests
             Assert.Equal(HttpStatusCode.OK, me.StatusCode);
         }
 
-        // A stolen, already used refresh token: refused, and the new one dies with it.
+        // Within the reuse leeway (30 seconds) a redeemed token still works, so a client that
+        // lost the refresh response can retry.
+        var (retry, _) = await RefreshAsync(browser, "spundee-app", first);
+        Assert.Equal(HttpStatusCode.OK, retry);
+
+        // After it, a stolen, already used refresh token is refused, and the chain dies with it.
+        server.Clock.Offset = TimeSpan.FromSeconds(31);
         var (reuse, reuseBody) = await RefreshAsync(browser, "spundee-app", first);
         Assert.Equal(HttpStatusCode.BadRequest, reuse);
         Assert.Equal("invalid_grant", reuseBody.GetProperty("error").GetString());

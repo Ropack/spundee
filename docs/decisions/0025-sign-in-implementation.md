@@ -21,8 +21,10 @@ loosely and does not advertise `none` as a token endpoint authentication method.
 
 ## Related decisions
 
-- ADR-0021 (backend and sync) — implements its *Accounts and authentication* section and the
-  sign-in rate limit from *Exposure*; consistent with it.
+- ADR-0021 (backend and sync) — implements its *Accounts and authentication* section;
+  consistent with it. The sign-in rate limit that its *Exposure* section requires is not part
+  of this record: TREK-108 built the limiter and TREK-117 applies its sign-in policy to the
+  OAuth endpoints.
 - ADR-0023 (web frontend) — registers its confidential BFF client; consistent with it.
 - ADR-0010 (Google sign-in by refresh token handover) — unrelated flow (Spendee's Firebase
   session); nothing shared.
@@ -80,7 +82,12 @@ loosely and does not advertise `none` as a token endpoint authentication method.
   endpoint, including paths without one; `/health`, the OAuth endpoints, their metadata and the
   Google callback opt out.
 - **Lifetimes**: access tokens 15 minutes, checked against the token table so revocation works
-  at once; refresh tokens 30 days, sliding and rotating, reuse of a redeemed one revokes the chain.
+  at once; refresh tokens 30 days, sliding and rotating. A redeemed refresh token still works for
+  30 seconds (OpenIddict's reuse leeway, set explicitly as `Spundee:Auth:RefreshTokenReuseLeeway`),
+  so a client that lost the refresh response can retry; used again after that, it revokes the
+  whole chain. A refresh token stolen and used within those 30 seconds is therefore not detected.
+- **Bearer tokens** are read from the `Authorization` header only, never from the query string
+  or a form body (OAuth 2.1; the RFC 9728 metadata says `bearer_methods_supported: header`).
 - **Issuer**: `Spundee:Auth:Issuer` is the public origin and must be set; the server refuses to
   start without a valid one. Outside Development OpenIddict requires HTTPS as the server sees
   the request, so behind the tunnel it needs the forwarded headers from TREK-108.
@@ -96,6 +103,8 @@ loosely and does not advertise `none` as a token endpoint authentication method.
 - The Google client secret is read at start: setting or changing it needs a service restart.
 - Changing the issuer invalidates every token and the MCP resource URL; every client signs in
   again.
-- Follow-up: rotation of the token keys; `/mcp` with its 401 `WWW-Authenticate` pointing at the
-  resource metadata (TREK-71); forwarded headers and per-client-address rate limiting behind the
-  tunnel (TREK-108); the BFF (TREK-106).
+- Follow-up: the sign-in rate limit on the OAuth endpoints and a per-client limiter after
+  authentication (TREK-117, to finish before the tunnel is turned on); rotation of the token keys
+  (TREK-116); pruning expired token and authorization rows (TREK-119); `/mcp` with its 401
+  `WWW-Authenticate` pointing at the resource metadata, and a second look at `claude-ai` as a
+  public client (TREK-71); the app's sign-in (TREK-115); the BFF (TREK-106).

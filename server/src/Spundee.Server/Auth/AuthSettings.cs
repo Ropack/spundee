@@ -39,6 +39,13 @@ public sealed class AuthSettings
     /// so a device that refreshes at least this often stays signed in.
     /// </summary>
     public TimeSpan RefreshTokenLifetime { get; set; } = TimeSpan.FromDays(30);
+
+    /// <summary>
+    /// How long a redeemed refresh token can still be used, so a client whose refresh response
+    /// was lost can retry. Used again after this, it revokes the whole token chain (reuse
+    /// detection). OpenIddict's default, set explicitly.
+    /// </summary>
+    public TimeSpan RefreshTokenReuseLeeway { get; set; } = TimeSpan.FromSeconds(30);
 }
 
 /// <summary>One pre-registered OAuth client.</summary>
