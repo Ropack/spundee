@@ -1,0 +1,7 @@
+# Install scripts of dependencies do not run unless allowed here. This one only copies
+# instructions for coding agents.
+allowBuilds:
+  '@tanstack/react-router': false
+permissions:
+  '@tanstack/react-router':
+    skills: false
