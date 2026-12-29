@@ -27,7 +27,8 @@ if Funnel is unreliable on Windows. The phones need nothing installed.
 
 ## What the server does
 
-Implemented in `server/src/Spundee.Server/Exposure/` and covered by `ExposureTests`.
+Implemented in `server/src/Spundee.Server/Exposure/` and covered by `ExposureTests` and
+`RateLimitTests`.
 
 - **Forwarded headers, trusted only from loopback.** Every tunnelled request reaches Kestrel
   from `127.0.0.1`. Only from loopback (`127.0.0.0/8`, `::1`, plus `Spundee:Exposure:KnownProxies`)
@@ -45,10 +46,13 @@ Implemented in `server/src/Spundee.Server/Exposure/` and covered by `ExposureTes
   `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer` on
   every response. The web frontend's content security policy comes with TREK-106.
 - **Rate limiting** (fixed windows, answer 429 with `Retry-After`):
-  every request counts against its client address, and, once authentication runs before the
-  limiter (TREK-26), against its subject and OAuth client too. Endpoints with
-  `RequireRateLimiting(RateLimitPolicies.SignIn)` (sign-in, authorize, token) have a much
-  stricter per-address limit.
+  every request counts against its client address. The sign-in paths (`/connect/authorize`,
+  `/connect/token`, `/connect/revoke` and `/signin-google`) share a second, much stricter limit
+  per address; one sign-in takes four requests. Both run before authentication, because
+  OpenIddict and the Google handler answer some of these paths there. Requests with a valid
+  access token also count against their subject and OAuth client, whatever address they come
+  from; this limiter runs after authorization. An IPv6 client counts as its /64 network, since
+  one line usually has a whole /64; the request log keeps the full address.
 - **Request log without secrets.** One line per request: method, path (no query string, which
   can hold an OAuth code), status, duration and client address; never headers, cookies or
   bodies. Category `Microsoft.AspNetCore.HttpLogging.HttpLoggingMiddleware`, level Information.
@@ -66,9 +70,9 @@ Set on the service with `.\server\deploy\set-service-setting.ps1 -Name <NAME> -V
 | `Spundee:Exposure:ClientIpHeader` | `X-Forwarded-For` | `CF-Connecting-IP` with Cloudflare Tunnel. |
 | `Spundee:Exposure:KnownProxies:<n>` | none | Extra trusted proxy addresses besides loopback (a container's bridge gateway). |
 | `Spundee:Exposure:RateLimit:WindowSeconds` | `60` | Window length. |
-| `Spundee:Exposure:RateLimit:PermitsPerIp` | `300` | Requests per window per client address. |
+| `Spundee:Exposure:RateLimit:PermitsPerIp` | `300` | Requests per window per client address (IPv6: per /64). |
 | `Spundee:Exposure:RateLimit:PermitsPerClient` | `300` | Requests per window per signed-in subject and OAuth client. |
-| `Spundee:Exposure:RateLimit:SignInPermitsPerIp` | `10` | Requests per window per client address to sign-in and token endpoints. |
+| `Spundee:Exposure:RateLimit:SignInPermitsPerIp` | `10` | Requests per window per client address (IPv6: per /64) to all sign-in paths together. |
 
 ## Setting up Tailscale Funnel (owner steps)
 

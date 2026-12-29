@@ -48,7 +48,12 @@ public sealed class AuthTestServer : IAsyncDisposable
         bool fakeGoogleSecret,
         IReadOnlyDictionary<string, string>? extra)
     {
-        var all = new Dictionary<string, string> { ["Spundee:Auth:GoogleClientId"] = GoogleClientId };
+        var all = new Dictionary<string, string>
+        {
+            ["Spundee:Auth:GoogleClientId"] = GoogleClientId,
+            // Every test request comes from one address; RateLimitTests set their own limits.
+            ["Spundee:Exposure:RateLimit:SignInPermitsPerIp"] = "1000",
+        };
         var subjects = allowedSubjects ?? [OwnerSubject];
         for (var i = 0; i < subjects.Count; i++)
         {
