@@ -91,7 +91,8 @@ Decided in [ADR-0021](decisions/0021-backend-and-sync.md):
   authorization server (pre-registered clients, Google sign-in, allowlist of two users).
 - SQLite through EF Core, attachments in a content-addressed folder, secrets encrypted with
   ASP.NET Core Data Protection (key ring protected with a certificate the owner also keeps as an
-  export), nightly backups.
+  export), nightly backups (`VACUUM INTO` snapshots, optionally encrypted to an owner-held key,
+  14/8/12 rotation, restore command; [ADR-0024](decisions/0024-server-backups.md)).
 - Server jobs (Spendee sync, PSD2 polling, market data, later the Trading 212 import) run on
   Quartz.NET, are idempotent and catch up after the PC was off.
 - The app and the CLIs talk to it through a Dart client generated from the server's OpenAPI
