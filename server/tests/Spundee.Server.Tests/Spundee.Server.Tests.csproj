@@ -15,6 +15,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- What the invest CLI stores for a made-up history; its own tests write these files. -->
+    <None Include="../../../packages/spundee_invest/test/fixtures/server/*" LinkBase="Trading212Fixtures" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>
 

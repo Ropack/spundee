@@ -13,6 +13,7 @@ class FakeT212 {
     List<Map<String, Object?>>? orders,
     List<Map<String, Object?>>? dividends,
     List<Map<String, Object?>>? transactions,
+    this.positions,
   }) : data = {
          '/api/v0/equity/history/orders': orders ?? [],
          '/api/v0/equity/history/dividends': dividends ?? [],
@@ -23,6 +24,10 @@ class FakeT212 {
   final Map<String, List<Map<String, Object?>>> data;
 
   final requests = <http.Request>[];
+
+  /// Open positions served by `GET /api/v0/equity/positions` (a plain
+  /// array); `null` answers 403 like a key without the portfolio scope.
+  List<Map<String, Object?>>? positions;
 
   /// Responses to send before the normal ones (status, headers, body).
   final queued = <(int, Map<String, String>, String)>[];
@@ -52,6 +57,17 @@ class FakeT212 {
       final (status, headers, body) = queued.removeAt(0);
       return http.Response(body, status, headers: headers);
     }
+    if (request.url.path == '/api/v0/equity/positions') {
+      final p = positions;
+      if (p == null) {
+        return http.Response('Scope( portfolio ) missing for API key', 403);
+      }
+      return http.Response(
+        jsonEncode(p),
+        200,
+        headers: {'content-type': 'application/json', ...rateHeaders},
+      );
+    }
     final items = data[request.url.path];
     if (items == null) return http.Response('not found', 404);
     final limit = int.parse(request.url.queryParameters['limit'] ?? '20');
@@ -68,6 +84,27 @@ class FakeT212 {
   });
 }
 
+/// A made-up open position in the API's shape.
+Map<String, Object?> positionItem({
+  required String isin,
+  required num quantity,
+  String ticker = 'FAKE1_US_EQ',
+}) => {
+  'instrument': {
+    'ticker': ticker,
+    'isin': isin,
+    'name': 'Fake Corp',
+    'currency': 'USD',
+  },
+  'quantity': quantity,
+  'quantityAvailableForTrading': quantity,
+  'quantityInPies': 0,
+  'averagePricePaid': 100,
+  'currentPrice': 110,
+  'createdAt': '2030-01-01T10:00:00.000Z',
+  'walletImpact': {'currency': 'EUR', 'totalCost': 1, 'currentValue': 1},
+};
+
 /// A made-up filled order item in the API's shape.
 Map<String, Object?> orderItem({
   required int orderId,
@@ -78,6 +115,7 @@ Map<String, Object?> orderItem({
   String isin = 'XS0000000001',
   String ticker = 'FAKE1_US_EQ',
   String filledAt = '2030-03-01T14:30:05.120Z',
+  String fillType = 'TRADE',
   num fxRate = 0.92,
   num netValue = 185.4,
   num realisedPnl = 0,
@@ -114,7 +152,7 @@ Map<String, Object?> orderItem({
     'filledAt': filledAt,
     'price': price,
     'quantity': side == 'SELL' ? -quantity : quantity,
-    'type': 'TRADE',
+    'type': fillType,
     'tradingMethod': 'TOTV',
     'walletImpact': {
       'currency': 'EUR',

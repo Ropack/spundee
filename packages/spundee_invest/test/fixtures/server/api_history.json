@@ -1,0 +1,23 @@
+{
+  "orders": [
+    {"order":{"id":3002,"createdAt":"2030-05-20T00:00:00Z","currency":"USD","side":"BUY","status":"FILLED","type":"MARKET","quantity":20,"ticker":"FAKE1_US_EQ","instrument":{"ticker":"FAKE1_US_EQ","isin":"XS0000000001","name":"Fake Corp","currency":"USD"}},"fill":{"id":302,"filledAt":"2030-05-20T00:00:00Z","price":10.05,"quantity":20,"type":"STOCK_SPLIT","walletImpact":{"currency":"EUR","fxRate":0.92,"netValue":185.4,"realisedProfitLoss":0,"taxes":[]}}},
+    {"order":{"id":3001,"createdAt":"2030-05-20T00:00:00Z","currency":"USD","side":"SELL","status":"FILLED","type":"MARKET","quantity":-2,"ticker":"FAKE1_US_EQ","instrument":{"ticker":"FAKE1_US_EQ","isin":"XS0000000001","name":"Fake Corp","currency":"USD"}},"fill":{"id":301,"filledAt":"2030-05-20T00:00:00Z","price":100.5,"quantity":-2,"type":"STOCK_SPLIT","walletImpact":{"currency":"EUR","fxRate":0.92,"netValue":185.4,"realisedProfitLoss":0,"taxes":[]}}},
+    {"order":{"id":"2001","createdAt":"2030-04-10T01:30:00.123987+02:00","currency":"USD","side":"BUY","status":"FILLED","type":"MARKET","quantity":0.0000001,"ticker":"FAKE1_US_EQ","instrument":{"ticker":"FAKE1_US_EQ","isin":"XS0000000001","name":"Fake Corp","currency":"USD"}},"fill":{"id":"F-2","filledAt":"2030-04-10T01:30:00.123987+02:00","price":1e2,"quantity":0.0000001,"type":"TRADE","walletImpact":{"currency":"EUR","fxRate":1.0,"netValue":0.30000000000000004,"realisedProfitLoss":-0.0,"taxes":[{"name":"CURRENCY_CONVERSION_FEE","quantity":-0.28,"currency":"EUR","chargedAt":"2030-03-01T14:30:05.120Z"}]}}},
+    {"order":{"id":"2001","createdAt":"2030-04-10T01:29:59+02:00","currency":"USD","side":"BUY","status":"FILLED","type":"MARKET","quantity":1234567.89,"ticker":"FAKE1_US_EQ","instrument":{"ticker":"FAKE1_US_EQ","isin":"XS0000000001","name":"Fake Corp","currency":"USD"}},"fill":{"id":"F-1","filledAt":"2030-04-10T01:29:59+02:00","price":123456789012345680000,"quantity":1234567.89,"type":"TRADE","walletImpact":{"currency":"EUR","fxRate":1e-7,"netValue":0.12345678901234567890,"taxes":[{"name":"COMMISSION_TURNOVER","quantity":-1.50},{"name":"STAMP_DUTY","quantity":-3,"currency":"GBP"}]}}},
+    {"order":{"id":1999,"side":"BUY","status":"CANCELLED"},"fill":null},
+    {"order":{"id":1998,"side":"BUY","ticker":"FAKE4","currency":"GBX","instrument":{"isin":"XS0000000004"}},"fill":{"id":198,"filledAt":"2030-04-01T08:00:00Z","quantity":3}},
+    {"order":{"id":1002,"createdAt":"2030-03-05T15:00:01.000Z","currency":"USD","side":"SELL","status":"FILLED","type":"MARKET","quantity":-1.5,"ticker":"FAKE2_US_EQ","instrument":{"ticker":"FAKE2_US_EQ","isin":"XS0000000002","name":"Fake Corp","currency":"USD"}},"fill":{"id":2,"filledAt":"2030-03-05T15:00:01.000Z","price":100.5,"quantity":-1.5,"type":"TRADE","walletImpact":{"currency":"EUR","fxRate":0.92,"netValue":185.4,"realisedProfitLoss":0,"taxes":[{"name":"CURRENCY_CONVERSION_FEE","quantity":-0.28,"currency":"EUR","chargedAt":"2030-03-01T14:30:05.120Z"}]}}},
+    {"order":{"id":777,"createdAt":"2030-03-01T14:30:05.120Z","currency":"USD","side":"BUY","status":"FILLED","type":"MARKET","quantity":2,"ticker":"FAKE1_US_EQ","instrument":{"ticker":"FAKE1_US_EQ","isin":"XS0000000001","name":"Fake Corp","currency":"USD"}},"fill":{"id":1,"filledAt":"2030-03-01T14:30:05.120Z","price":100.5,"quantity":2,"type":"TRADE","walletImpact":{"currency":"EUR","fxRate":0.92,"netValue":185.4,"realisedProfitLoss":0,"taxes":[{"name":"CURRENCY_CONVERSION_FEE","quantity":-0.28,"currency":"EUR","chargedAt":"2030-03-01T14:30:05.120Z"}]}}}
+  ],
+  "dividends": [
+    {"reference":"D2","type":"ORDINARY","amount":0.1,"currency":"EUR","quantity":0.5,"paidOn":"2030-05-02T23:30:00-01:00","instrument":{"isin":"XS0000000004"}},
+    {"reference":"D1","type":"ORDINARY","amount":1.23,"amountInEuro":1.23,"currency":"EUR","grossAmountPerShare":0.7,"quantity":2,"paidOn":"2030-04-02T10:00:00.000Z","ticker":"FAKE1_US_EQ","tickerCurrency":"USD","instrument":{"ticker":"FAKE1_US_EQ","isin":"XS0000000001","name":"Fake Corp","currency":"USD"}}
+  ],
+  "transactions": [
+    {"reference":"BAD-1","type":"DEPOSIT","amount":"not a number","currency":"EUR","dateTime":"2030-05-01T00:00:00Z"},
+    {"reference":"BAD-2","type":"DEPOSIT","amount":1,"currency":"EUR","dateTime":"2030-05-01 00:00"},
+    {"reference":"W-1","type":"WITHDRAW","amount":-50,"currency":"EUR","dateTime":"2030-04-20T09:00:00.000Z"},
+    {"reference":"INT-1","type":"INTEREST_ON_FREE_CASH","amount":0.05,"currency":"EUR","dateTime":"2030-04-04T01:00:00Z"},
+    {"reference":"X-OTHER-REF","type":"DEPOSIT","amount":500,"currency":"EUR","dateTime":"2030-02-01T09:00:00.000Z"}
+  ]
+}
