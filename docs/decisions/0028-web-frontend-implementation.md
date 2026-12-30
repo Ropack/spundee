@@ -1,6 +1,6 @@
 # ADR-0028: Web frontend implementation: `frontend/` folder, in-memory sessions, own token requests over loopback, one owner
 
-- **Status**: Proposed
+- **Status**: Accepted (owner, 2026-12-31)
 - **Date**: 2026-12-29
 - **Trekker**: TREK-106
 
