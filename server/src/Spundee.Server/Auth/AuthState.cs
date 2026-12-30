@@ -18,6 +18,11 @@ internal sealed class AuthState
     /// <summary>The Google client secret, or null when the owner has not set it.</summary>
     public string? GoogleClientSecret { get; private set; }
 
+    /// <summary>The client secret of the web frontend's OAuth client, or null when that client is not configured.</summary>
+    public string? WebClientSecret { get; private set; }
+
+    public void LoadWebClient(string clientSecret) => WebClientSecret = clientSecret;
+
     public void Load(OAuthKeys oauthKeys, string? googleClientSecret)
     {
         keys = oauthKeys;

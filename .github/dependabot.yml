@@ -1,0 +1,10 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule:
+      interval: weekly
+    groups:
+      # One PR a week for everything that is not a major version.
+      minor-and-patch:
+        update-types: [minor, patch]

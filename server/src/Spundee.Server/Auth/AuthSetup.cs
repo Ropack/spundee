@@ -9,6 +9,7 @@ using OpenIddict.Abstractions;
 using OpenIddict.Server;
 using OpenIddict.Validation.AspNetCore;
 using Spundee.Server.Data;
+using Spundee.Server.Web;
 using static OpenIddict.Abstractions.OpenIddictConstants;
 
 namespace Spundee.Server.Auth;
@@ -16,8 +17,8 @@ namespace Spundee.Server.Auth;
 /// <summary>
 /// Accounts and sign-in (ADR-0021, TREK-26): the server is its own OAuth 2.1 / OpenID Connect
 /// authorization server (OpenIddict) with Google as the only identity provider, an allow-list of
-/// Google subjects and pre-registered clients only. Every endpoint requires an app API token
-/// unless it opts out explicitly (<c>/health</c>, the OAuth endpoints and their metadata).
+/// Google subjects and pre-registered clients only. Every endpoint requires an app API token or
+/// a web session (<see cref="WebAuthSetup"/>) unless it opts out explicitly (<c>/health</c>, the OAuth endpoints and their metadata).
 /// </summary>
 internal static class AuthSetup
 {
@@ -178,10 +179,13 @@ internal static class AuthSetup
 
         services.AddSingleton<IAuthorizationMiddlewareResultHandler, AudienceChallengeResultHandler>();
         services.AddAuthorizationBuilder()
-            .AddPolicy(OAuthServerInfo.ApiPolicy, policy => RequireAudience(policy, server.ApiResource))
-            .AddPolicy(OAuthServerInfo.McpPolicy, policy => RequireAudience(policy, server.McpResource))
-            // Every endpoint without its own authorization metadata needs an app API token.
-            .SetFallbackPolicy(RequireAudience(new AuthorizationPolicyBuilder(), server.ApiResource).Build());
+            .AddPolicy(OAuthServerInfo.ApiPolicy, policy => RequireApi(policy, server))
+            .AddPolicy(OAuthServerInfo.OwnerPolicy, policy => RequireApi(policy, server).AddRequirements(new OwnerRequirement()))
+            .AddPolicy(OAuthServerInfo.McpPolicy, policy => RequireAudience(
+                policy, OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, server.McpResource))
+            // Every endpoint without its own authorization metadata needs an app API token or a web session.
+            .SetFallbackPolicy(RequireApi(new AuthorizationPolicyBuilder(), server).Build());
+        services.AddScoped<IAuthorizationHandler, OwnerRequirementHandler>();
 
         if (!generatingOpenApiDocument)
         {
@@ -191,8 +195,13 @@ internal static class AuthSetup
         return services;
     }
 
-    private static AuthorizationPolicyBuilder RequireAudience(AuthorizationPolicyBuilder policy, string audience) =>
-        policy.AddAuthenticationSchemes(OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme)
+    // A bearer token or the web session cookie. The cookie never opens /mcp.
+    private static AuthorizationPolicyBuilder RequireApi(AuthorizationPolicyBuilder policy, OAuthServerInfo server) =>
+        RequireAudience(policy, WebAuthSetup.ApiScheme, server.ApiResource);
+
+    private static AuthorizationPolicyBuilder RequireAudience(
+        AuthorizationPolicyBuilder policy, string scheme, string audience) =>
+        policy.AddAuthenticationSchemes(scheme)
             .RequireAuthenticatedUser()
             .AddRequirements(new AudienceRequirement(audience));
 

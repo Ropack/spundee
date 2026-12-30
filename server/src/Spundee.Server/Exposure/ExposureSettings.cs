@@ -51,8 +51,8 @@ public sealed class RateLimitSettings
 
     /// <summary>
     /// Requests per window from one client address to all sign-in paths together: the OAuth
-    /// authorization, token and revocation endpoints and the Google callback. One sign-in takes
-    /// four of them.
+    /// authorization, token and revocation endpoints, the Google callback and the web login. A
+    /// sign-in takes four of them from the app and six from the web, and a web sign-out one more.
     /// </summary>
-    public int SignInPermitsPerIp { get; set; } = 10;
+    public int SignInPermitsPerIp { get; set; } = 20;
 }

@@ -28,6 +28,9 @@ public sealed class RateLimitTests
     [InlineData("POST", "/connect/token")]
     [InlineData("POST", "/connect/revoke")]
     [InlineData("GET", "/signin-google")]
+    [InlineData("GET", "/bff/login")]
+    [InlineData("GET", "/bff/signin-oidc")]
+    [InlineData("GET", "/BFF/Login/")]
     // Other spellings of the same paths that the server also answers.
     [InlineData("POST", "/connect/token/")]
     [InlineData("POST", "/Connect/Token")]
@@ -83,6 +86,49 @@ public sealed class RateLimitTests
 
         await SignInAsync(client, "spundee-app", AppRedirectUri, AppScope);
         await SignInAsync(client, "spundee-app", AppRedirectUri, AppScope);
+    }
+
+    [Fact]
+    public async Task Shipped_sign_in_limit_lets_three_web_sign_ins_through()
+    {
+        var shipped = new RateLimitSettings().SignInPermitsPerIp;
+        await using var server = new AuthTestServer(settings: Limits(signIn: shipped));
+        using var client = Client(server);
+
+        for (var i = 0; i < 3; i++)
+        {
+            await WebSignInFromAsync(client, ClientA);
+        }
+    }
+
+    [Fact]
+    public async Task Token_requests_of_the_server_count_against_the_web_user_they_are_for()
+    {
+        // One web sign-in: login, authorize, Google callback, authorize, callback, token request.
+        await using var server = new AuthTestServer(settings: Limits(signIn: 6));
+        using var client = Client(server);
+
+        // Were the token requests counted against the server's own address, or not at all, the
+        // last lines would see another result.
+        await WebSignInFromAsync(client, ClientA);
+        await WebSignInFromAsync(client, ClientB);
+
+        using var usedUp = await SendAsync(client, "GET", "/bff/login", ClientA);
+        using var other = await SendAsync(client, "GET", "/bff/login", "203.0.113.9");
+        Assert.Equal(HttpStatusCode.TooManyRequests, usedUp.StatusCode);
+        Assert.Equal(HttpStatusCode.Redirect, other.StatusCode);
+    }
+
+    private static async Task WebSignInFromAsync(HttpClient client, string address)
+    {
+        var responses = await WebSignInAsync(client, prepare: request =>
+        {
+            request.Headers.Add(ExposureTests.RemoteIpHeader, "127.0.0.1");
+            request.Headers.Add("X-Forwarded-For", address);
+            request.Headers.Add("X-Forwarded-Proto", "https");
+        });
+        Assert.Equal("/", responses[^1].Headers.Location?.OriginalString);
+        responses.ForEach(r => r.Dispose());
     }
 
     [Fact]

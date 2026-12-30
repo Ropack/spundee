@@ -248,4 +248,12 @@ internal sealed class SignInGate(IOptions<AuthSettings> options, IOptionsMonitor
 
     public bool IsAllowed(string? googleSubject, bool emailVerified) =>
         emailVerified && !string.IsNullOrEmpty(googleSubject) && allowed.Contains(googleSubject);
+
+    /// <summary>True when an owner is configured and on the allow-list.</summary>
+    public bool HasOwner => IsOwner(options.Value.OwnerGoogleSubject?.Trim());
+
+    /// <summary>True for the owner's Google subject, as long as it is on the allow-list.</summary>
+    public bool IsOwner(string? googleSubject) =>
+        IsAllowed(googleSubject, emailVerified: true)
+        && string.Equals(googleSubject, options.Value.OwnerGoogleSubject?.Trim(), StringComparison.Ordinal);
 }

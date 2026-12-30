@@ -5,6 +5,8 @@
     Publishes the Spundee server and installs (or updates) it as a Windows service.
 
 .DESCRIPTION
+    - Checks that the web frontend was built (corepack pnpm build in frontend/, in a normal
+      console); -SkipFrontend leaves that out.
     - Publishes a framework-dependent Release build to the install folder. The machine needs the
       ASP.NET Core 10 runtime (the .NET 10 SDK includes it).
     - Creates the service "SpundeeServer" (automatic start, restart on failure) running as the
@@ -45,7 +47,9 @@ param(
     [string]$OwnerSid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value,
     # The server's public origin (OAuth issuer), for example https://pc.tailnet.ts.net. Needed on
     # the first install; later runs keep the stored value unless a new one is given.
-    [string]$Issuer
+    [string]$Issuer,
+    # Do not check that the web frontend is built and up to date.
+    [switch]$SkipFrontend
 )
 
 $ErrorActionPreference = 'Stop'
@@ -61,6 +65,24 @@ $storedSettings = @((Get-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Serv
 if (-not $Issuer -and -not ($storedSettings | Where-Object { $_ -like 'Spundee__Auth__Issuer=*' })) {
     throw 'No OAuth issuer is set. Run this script with -Issuer https://<your public name> (see server/README.md, Sign-in).'
 }
+
+# The publish below takes the web frontend along from the server's wwwroot. It is built before, in
+# a normal console, so the npm packages of its toolchain never run as administrator.
+if (-not $SkipFrontend) {
+    $frontend = Join-Path $PSScriptRoot '..\..\frontend'
+    $build = Get-Item (Join-Path $PSScriptRoot '..\src\Spundee.Server\wwwroot\index.html') -ErrorAction SilentlyContinue
+    $newer = $null
+    if ($build) {
+        $sources = @(Get-ChildItem $frontend -File) + @(Get-ChildItem (Join-Path $frontend 'src'), (Join-Path $frontend 'public') -File -Recurse)
+        $newer = $sources | Where-Object { $_.LastWriteTimeUtc -gt $build.LastWriteTimeUtc } | Select-Object -First 1
+    }
+    if (-not $build -or $newer) {
+        throw ('The web frontend is not built, or its sources are newer than the build. In a normal (not elevated) ' +
+            'console run "corepack pnpm install --frozen-lockfile" and "corepack pnpm build" in frontend\, then run ' +
+            'this script again. Use -SkipFrontend to install with whatever is in wwwroot.')
+    }
+}
+
 if ($existing -and $existing.Status -ne 'Stopped') {
     Write-Host "Stopping $serviceName..."
     Stop-Service -Name $serviceName

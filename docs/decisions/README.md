@@ -62,3 +62,4 @@ Not needed for local implementation details that are easy to change and affect o
 | [0025](0025-sign-in-implementation.md) | Sign-in implementation: Google through the ASP.NET Core handler, server-made keys, one audience per resource | Accepted |
 | [0026](0026-confirm-account-once.md) | Confirm an account once, then write ordinary entries without asking | Accepted |
 | [0027](0027-trading212-server-import.md) | Trading 212 import as a server job, with a one-time copy of the CLI store | Accepted |
+| [0028](0028-web-frontend-implementation.md) | Web frontend implementation: `frontend/` folder, in-memory sessions, own token requests over loopback, one owner | Accepted |

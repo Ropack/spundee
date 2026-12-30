@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Spundee.Server.Auth;
 using Spundee.Server.Exposure;
 
 namespace Spundee.Server.Tests;
@@ -285,6 +286,25 @@ public sealed class ExposureTests
 
     internal sealed class TestConnectionFilter : IStartupFilter
     {
+        /// <summary>Answers 200 to whoever passes <see cref="OAuthServerInfo.OwnerPolicy"/>.</summary>
+        internal const string OwnerProbePath = "/test/owner";
+
+        /// <summary>Answers 200 to whoever passes <see cref="OAuthServerInfo.McpPolicy"/>.</summary>
+        internal const string McpProbePath = "/test/mcp";
+
+        private static readonly Endpoint OwnerProbe = PolicyProbe(OAuthServerInfo.OwnerPolicy);
+
+        private static readonly Endpoint McpProbe = PolicyProbe(OAuthServerInfo.McpPolicy);
+
+        private static Endpoint PolicyProbe(string policy) => new(
+            context =>
+            {
+                context.Response.StatusCode = StatusCodes.Status200OK;
+                return Task.CompletedTask;
+            },
+            new EndpointMetadataCollection(new AuthorizeAttribute(policy)),
+            "Probe of " + policy);
+
         private static readonly Endpoint AnonymousProbe = new(
             requestDelegate: null,
             new EndpointMetadataCollection(new AllowAnonymousAttribute()),
@@ -305,7 +325,12 @@ public sealed class ExposureTests
                 // endpoint that is already set.
                 if (context.Request.Path.StartsWithSegments("/test"))
                 {
-                    context.SetEndpoint(AnonymousProbe);
+                    context.SetEndpoint(context.Request.Path.Value switch
+                    {
+                        OwnerProbePath => OwnerProbe,
+                        McpProbePath => McpProbe,
+                        _ => AnonymousProbe,
+                    });
                 }
 
                 return nextMiddleware(context);

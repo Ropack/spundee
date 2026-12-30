@@ -3,6 +3,7 @@ using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using OpenIddict.Abstractions;
 using Spundee.Server.Secrets;
+using Spundee.Server.Web;
 
 namespace Spundee.Server.Auth;
 
@@ -56,6 +57,10 @@ internal sealed partial class AuthInitializer(
         {
             LogAllowListEmpty();
         }
+        else if (!gate.HasOwner)
+        {
+            LogNoOwner();
+        }
     }
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
@@ -94,6 +99,10 @@ internal sealed partial class AuthInitializer(
             if (client.Confidential)
             {
                 clientSecret = await LoadOrCreateClientSecretAsync(secrets, clientId, cancellationToken);
+                if (clientId == WebAuthSetup.ClientId)
+                {
+                    state.LoadWebClient(clientSecret);
+                }
             }
 
             var descriptor = OAuthClients.Describe(clientId, client, server, clientSecret);
@@ -150,6 +159,10 @@ internal sealed partial class AuthInitializer(
     [LoggerMessage(Level = LogLevel.Warning, Message =
         "The sign-in allow-list (Spundee:Auth:AllowedGoogleSubjects) is empty; every sign-in is refused.")]
     private partial void LogAllowListEmpty();
+
+    [LoggerMessage(Level = LogLevel.Warning, Message =
+        "No owner is set (Spundee:Auth:OwnerGoogleSubject, one of the allowed subjects); nobody can see the investment data. See server/README.md, Sign-in.")]
+    private partial void LogNoOwner();
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "OAuth client {ClientId} is no longer configured; its registration and tokens were removed.")]
     private partial void LogClientRemoved(string clientId);

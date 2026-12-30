@@ -14,6 +14,7 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Authentication.Google" />
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
       <PrivateAssets>all</PrivateAssets>
@@ -39,6 +40,11 @@
     <ContainerEnvironmentVariable Include="Kestrel__Endpoints__Http__Url" Value="http://+:8080" />
     <ContainerPort Include="8080" Type="tcp" />
   </ItemGroup>
+
+  <!-- The web frontend is built separately (pnpm build in frontend/). -->
+  <Target Name="ReportMissingFrontend" BeforeTargets="PrepareForPublish" Condition="!Exists('wwwroot/index.html')">
+    <Message Importance="high" Text="No web frontend in wwwroot: this publish serves the API only. Run pnpm build in frontend/ first." />
+  </Target>
 
   <ItemGroup>
     <InternalsVisibleTo Include="Spundee.Server.Tests" />

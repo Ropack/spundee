@@ -16,6 +16,12 @@ public sealed class OAuthServerInfo
     /// <summary>Authorization policy of the app API: a token whose audience is <see cref="ApiResource"/>.</summary>
     public const string ApiPolicy = "SpundeeApi";
 
+    /// <summary>
+    /// Authorization policy of endpoints with the owner's own data (investments): like
+    /// <see cref="ApiPolicy"/>, and the user is the owner. The other allow-listed account gets 403.
+    /// </summary>
+    public const string OwnerPolicy = "SpundeeOwner";
+
     /// <summary>Authorization policy of <c>/mcp</c> (TREK-71): a token whose audience is <see cref="McpResource"/>.</summary>
     public const string McpPolicy = "SpundeeMcp";
 

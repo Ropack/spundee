@@ -32,7 +32,7 @@ before implementation, and each confirmed decision gets a decision record in
 | Auth | Own OAuth 2.1 / OpenID Connect server (OpenIddict), pre-registered clients only, Google sign-in, user allowlist (ADR-0021, implementation ADR-0025) |
 | Sync | Hand-written pull/push over drift with a server change counter (ADR-0021) |
 | Remote access | HTTPS tunnel (Tailscale Funnel, fallback Cloudflare Tunnel), fully public, every data endpoint behind OAuth (ADR-0021) |
-| Web frontend | React + TypeScript SPA (Vite) in `web/`, served by the ASP.NET server from the same origin, cookie BFF (tokens stay on the server), TanStack Router/Query/Table, Mantine, Apache ECharts ([ADR-0023](decisions/0023-web-frontend-stack.md)) |
+| Web frontend | React + TypeScript SPA (Vite) in `frontend/`, served by the ASP.NET server from the same origin, cookie BFF (tokens stay on the server), TanStack Router/Query/Table, Mantine, Apache ECharts ([ADR-0023](decisions/0023-web-frontend-stack.md), implementation [ADR-0028](decisions/0028-web-frontend-implementation.md)) |
 | Tests | flutter_test, mocktail, drift in-memory DB |
 
 ## Layout
@@ -55,7 +55,8 @@ packages/              # pure-Dart packages (no Flutter), part of the pub worksp
   spundee_api/         # generated Dart client of the server API (ADR-0021, TREK-111)
 tool/                  # scripts; tool/ledger.cmd runs the ledger CLI, tool/invest.cmd the invest CLI
 server/                # ASP.NET Core backend (.NET solution), ADR-0021
-web/                   # web frontend for browsing backend data (React + TypeScript, Vite), ADR-0023
+frontend/              # web frontend for browsing backend data (React + TypeScript, Vite), ADR-0023, ADR-0028
+web/                   # web platform folder of the Flutter app
 ```
 
 Pure-Dart packages under `packages/` are members of the pub workspace declared in the root
@@ -139,4 +140,5 @@ ledger (TREK-72). It never lives in the repository.
 - Server: xUnit v3 with `WebApplicationFactory` integration tests against a temporary SQLite
   file (`server/tests/`).
 - CI runs format check, analyze, tests on every PR; a second job runs `dotnet format
-  --verify-no-changes`, `dotnet build` and `dotnet test` for `server/`.
+  --verify-no-changes`, `dotnet build` and `dotnet test` for `server/`; a third checks
+  `frontend/` (types, lint, format, Vitest, build, generated API types up to date).

@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.HttpLogging;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.RateLimiting;
 using Spundee.Server.Auth;
+using Spundee.Server.Web;
 
 namespace Spundee.Server.Exposure;
 
@@ -30,7 +31,20 @@ public static class ExposureSetup
         AuthorizationEndpoints.TokenPath,
         AuthorizationEndpoints.RevocationPath,
         AuthorizationEndpoints.GoogleCallbackPath,
+        BffEndpoints.LoginPath,
+        WebAuthSetup.CallbackPath,
     ];
+
+    // Mantine and the chart library write style elements and attributes, so styles need
+    // 'unsafe-inline' (ADR-0028). Scripts never do.
+    internal const string ContentSecurityPolicy =
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
+        + "connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+
+    private const string PermissionsPolicy =
+        "camera=(), display-capture=(), geolocation=(), microphone=(), payment=(), usb=()";
+
+    private static readonly PathString[] PrivatePaths = [OAuthServerInfo.ApiPath, "/bff"];
 
     public static IServiceCollection AddSpundeeExposure(this IServiceCollection services, IConfiguration configuration)
     {
@@ -78,12 +92,27 @@ public static class ExposureSetup
             app.UseHsts();
         }
 
-        app.Use(static (context, next) =>
+        // Swagger UI has inline scripts. It exists in Development only; elsewhere the path is an
+        // ordinary one and gets the policy.
+        var swagger = app.Environment.IsDevelopment() ? new PathString("/swagger") : PathString.Empty;
+        app.Use((context, next) =>
         {
             var headers = context.Response.Headers;
             headers.XContentTypeOptions = "nosniff";
             headers.XFrameOptions = "DENY";
             headers["Referrer-Policy"] = "no-referrer";
+            headers["Permissions-Policy"] = PermissionsPolicy;
+            if (!swagger.HasValue || !context.Request.Path.StartsWithSegments(swagger))
+            {
+                headers.ContentSecurityPolicy = ContentSecurityPolicy;
+            }
+
+            if (Array.Exists(PrivatePaths, path => context.Request.Path.StartsWithSegments(path)))
+            {
+                // Personal data stays out of every cache, the browser's own included.
+                headers.CacheControl = "no-store";
+            }
+
             return next(context);
         });
         app.UseHttpLogging();
