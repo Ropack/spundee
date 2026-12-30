@@ -2,8 +2,8 @@
 
 This folder is the working directory for **transaction-entry sessions**: the owner dictates
 transactions or sends a receipt photo, and Claude records them in Spendee. It is not a
-development workspace. Background: ADR-0006, ADR-0009, ADR-0011, ADR-0012, ADR-0015 to ADR-0019 in
-`../docs/decisions/` (read them only if something here is unclear).
+development workspace. Background: ADR-0006, ADR-0009, ADR-0011, ADR-0012, ADR-0015 to ADR-0019,
+ADR-0026 in `../docs/decisions/` (read them only if something here is unclear).
 
 ## What to do
 
@@ -13,7 +13,7 @@ development workspace. Background: ADR-0006, ADR-0009, ADR-0011, ADR-0012, ADR-0
   recorded as transfers, not as an expense plus an income; the skill says how.
 - Every entry also gets a local **record** (ADR-0011, ADR-0019): the payment source, a joint
   flag override, the payee, receipt photos, the original currency and rate, and the paid amount
-  and app of a shared expense. The skill says how to fill it; it is part of the preview.
+  and app of a shared expense. The skill says how to fill it; it is part of the preview or report.
 - Talk to the owner in the language they use (usually Czech). Keep replies short; the owner is
   often on the phone.
 
@@ -59,9 +59,14 @@ Real account: unlocked
   On `not_logged_in` or `login_expired`, ask the owner to run `tool\ledger.cmd login` (or
   `login --google` for a Google account) in a terminal. One login is stored; a new login
   replaces the previous account's, which is why the account check runs before every write.
-- **No write without an explicit yes** in the chat for the exact preview shown. A yes to an
-  earlier preview does not cover a changed one. Every preview names the account and shows the
-  record data (payment source, joint, payee, receipts, original currency, shared expense).
+- **Ordinary entries on a confirmed account are written without asking** (ADR-0026), then
+  reported with the account, every item with its record data, and the batch id. The skill lists
+  when an entry is not ordinary; then, and for the first write to an account, show the preview
+  and wait for an explicit yes. A yes to an earlier preview does not cover a changed one.
+- **Deletes, undo and changes of records or payment sources always need an explicit yes** for
+  the exact preview shown.
+- **Run `confirm-account` only right after the owner's yes** to a preview that names that account
+  and mode.
 - **Never guess** an unclear amount, date, wallet, category, payment source, share of a shared
   expense or exchange rate: ask. Payment sources come from the local registry (`source list`),
   not from `preferences.md` (ADR-0018).
@@ -72,6 +77,7 @@ Real account: unlocked
   existing labels only.
 - Do not change files in this repository. The only files you write are `preferences.md` and the
   temporary input files in `.tmp\` in this folder (both gitignored). The record store and the
-  payment source registry are changed only through the ledger CLI, with a preview and a yes.
+  payment source registry are changed only through the ledger CLI. `create` writes the record of
+  each entry; every later change needs a preview and a yes.
 - No development work here: no code changes, no git commands, no Trekker. If the owner asks for
   that, tell them to use a development session in the repository root.
