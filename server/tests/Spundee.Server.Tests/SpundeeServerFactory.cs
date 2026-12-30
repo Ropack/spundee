@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Spundee.Server.Tests;
 
@@ -9,7 +11,9 @@ namespace Spundee.Server.Tests;
 /// is deleted when the factory is disposed, unless <paramref name="keepData"/> is set.
 /// The Data Protection key ring is protected with <paramref name="certificateFile"/>
 /// (<see cref="TestCertificates.Shared"/> unless given; empty for none), and the secrets pipe
-/// gets its own name so tests never meet an installed service.
+/// gets its own name so tests never meet an installed service. The OAuth issuer is
+/// <see cref="Issuer"/> unless <paramref name="settings"/> sets another; <paramref name="services"/>
+/// replaces services (test doubles) after the server's own registrations.
 /// </summary>
 public sealed class SpundeeServerFactory(
     string environment = "Development",
@@ -18,11 +22,23 @@ public sealed class SpundeeServerFactory(
     string? certificateFile = null,
     IReadOnlyList<string>? previousCertificateFiles = null,
     string? pipeName = null,
-    IReadOnlyDictionary<string, string>? settings = null) : WebApplicationFactory<Program>
+    IReadOnlyDictionary<string, string>? settings = null,
+    Action<IServiceCollection>? services = null) : WebApplicationFactory<Program>
 {
     public string DataDirectory { get; } = dataDirectory ?? NewDataDirectory();
 
     public string PipeName { get; } = pipeName ?? NewPipeName();
+
+    /// <summary>Default OAuth issuer of the test server; clients use it as their base address.</summary>
+    public const string Issuer = "https://localhost";
+
+    /// <summary>A client against <see cref="Issuer"/> that keeps cookies and does not follow redirects.</summary>
+    public HttpClient CreateBrowser() => CreateClient(new WebApplicationFactoryClientOptions
+    {
+        BaseAddress = new Uri(Issuer),
+        AllowAutoRedirect = false,
+        HandleCookies = true,
+    });
 
     /// <summary>A short unique pipe name (a Unix socket path has a length limit).</summary>
     public static string NewPipeName() => "spundee-test-" + Guid.NewGuid().ToString("N")[..12];
@@ -37,6 +53,7 @@ public sealed class SpundeeServerFactory(
         builder.UseSetting("Logging:LogLevel:Default", "Warning");
         builder.UseSetting("Spundee:Secrets:PipeName", PipeName);
         builder.UseSetting("Spundee:DataProtection:CertificateFile", certificateFile ?? TestCertificates.Shared);
+        builder.UseSetting("Spundee:Auth:Issuer", Issuer);
         for (var i = 0; i < (previousCertificateFiles?.Count ?? 0); i++)
         {
             builder.UseSetting($"Spundee:DataProtection:PreviousCertificateFiles:{i}", previousCertificateFiles![i]);
@@ -45,6 +62,11 @@ public sealed class SpundeeServerFactory(
         foreach (var (key, value) in settings ?? new Dictionary<string, string>())
         {
             builder.UseSetting(key, value);
+        }
+
+        if (services is not null)
+        {
+            builder.ConfigureTestServices(services);
         }
     }
 

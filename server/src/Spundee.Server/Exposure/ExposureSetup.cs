@@ -1,10 +1,12 @@
 using System.Globalization;
 using System.Net;
+using System.Net.Sockets;
 using System.Security.Claims;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.HttpLogging;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.RateLimiting;
+using Spundee.Server.Auth;
 
 namespace Spundee.Server.Exposure;
 
@@ -20,6 +22,16 @@ namespace Spundee.Server.Exposure;
 /// </remarks>
 public static class ExposureSetup
 {
+    // Limited by path, not with RequireRateLimiting: the Google callback and the revocation
+    // endpoint are not routed endpoints, the authentication step answers them.
+    private static readonly PathString[] SignInPaths =
+    [
+        AuthorizationEndpoints.AuthorizePath,
+        AuthorizationEndpoints.TokenPath,
+        AuthorizationEndpoints.RevocationPath,
+        AuthorizationEndpoints.GoogleCallbackPath,
+    ];
+
     public static IServiceCollection AddSpundeeExposure(this IServiceCollection services, IConfiguration configuration)
     {
         var settings = new ExposureSettings();
@@ -47,15 +59,14 @@ public static class ExposureSetup
         });
         services.AddHttpLoggingInterceptor<ClientIpLoggingInterceptor>();
 
-        services.AddRateLimiter(options => ConfigureRateLimiter(options, settings.RateLimit));
+        services.AddRateLimiter(options => ConfigureAddressLimiter(options, settings.RateLimit));
 
         return services;
     }
 
     /// <summary>
     /// Adds the middleware. Call first in the pipeline: everything after it sees the client's
-    /// scheme and address. Authentication, when added (TREK-26), belongs before
-    /// <see cref="UseSpundeeRateLimiting"/> so the per-client limit can see the identity.
+    /// scheme and address.
     /// </summary>
     public static WebApplication UseSpundeeExposure(this WebApplication app)
     {
@@ -79,10 +90,29 @@ public static class ExposureSetup
         return app;
     }
 
-    /// <summary>Adds the rate limiter (global limits plus the named policies).</summary>
-    public static WebApplication UseSpundeeRateLimiting(this WebApplication app)
+    /// <summary>
+    /// Adds the limits per client address: the general one and the strict one of the sign-in
+    /// paths. Must run after the forwarded headers and before authentication: OpenIddict answers
+    /// token, revocation and discovery requests, and the Google handler its callback, inside the
+    /// authentication step.
+    /// </summary>
+    public static WebApplication UseSpundeeAddressRateLimiting(this WebApplication app)
     {
         app.UseRateLimiter();
+        return app;
+    }
+
+    /// <summary>
+    /// Adds the limit per signed-in subject and OAuth client. Must run after authorization, not
+    /// only after authentication: there is no default authentication scheme, so it is the
+    /// authorization policy that validates the access token and sets the user.
+    /// </summary>
+    public static WebApplication UseSpundeeClientRateLimiting(this WebApplication app)
+    {
+        var limits = app.Services.GetRequiredService<ExposureSettings>().RateLimit;
+        var options = new RateLimiterOptions();
+        ConfigureClientLimiter(options, limits);
+        app.UseRateLimiter(options);
         return app;
     }
 
@@ -104,21 +134,33 @@ public static class ExposureSetup
         }
     }
 
-    private static void ConfigureRateLimiter(RateLimiterOptions options, RateLimitSettings limits)
+    private static void ConfigureAddressLimiter(RateLimiterOptions options, RateLimitSettings limits)
     {
         var window = TimeSpan.FromSeconds(limits.WindowSeconds);
 
         var perIp = PartitionedRateLimiter.Create<HttpContext, string>(context =>
-            RateLimitPartition.GetFixedWindowLimiter(ClientAddress(context), _ => FixedWindow(limits.PermitsPerIp, window)));
-        var perClient = PartitionedRateLimiter.Create<HttpContext, string>(context =>
+            RateLimitPartition.GetFixedWindowLimiter(ClientNetwork(context), _ => FixedWindow(limits.PermitsPerIp, window)));
+        var signIn = PartitionedRateLimiter.Create<HttpContext, string>(context =>
+            IsSignInPath(context.Request.Path)
+                ? RateLimitPartition.GetFixedWindowLimiter(ClientNetwork(context), _ => FixedWindow(limits.SignInPermitsPerIp, window))
+                : RateLimitPartition.GetNoLimiter(string.Empty));
+        options.GlobalLimiter = PartitionedRateLimiter.CreateChained(perIp, signIn);
+        ConfigureRejection(options);
+    }
+
+    private static void ConfigureClientLimiter(RateLimiterOptions options, RateLimitSettings limits)
+    {
+        var window = TimeSpan.FromSeconds(limits.WindowSeconds);
+
+        options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
             ClientIdentity(context) is { } identity
                 ? RateLimitPartition.GetFixedWindowLimiter(identity, _ => FixedWindow(limits.PermitsPerClient, window))
                 : RateLimitPartition.GetNoLimiter(string.Empty));
-        options.GlobalLimiter = PartitionedRateLimiter.CreateChained(perIp, perClient);
+        ConfigureRejection(options);
+    }
 
-        options.AddPolicy(RateLimitPolicies.SignIn, context =>
-            RateLimitPartition.GetFixedWindowLimiter(ClientAddress(context), _ => FixedWindow(limits.SignInPermitsPerIp, window)));
-
+    private static void ConfigureRejection(RateLimiterOptions options)
+    {
         options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
         options.OnRejected = static (context, _) =>
         {
@@ -153,6 +195,38 @@ public static class ExposureSetup
         context.Connection.RemoteIpAddress is { } address
             ? (address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address).ToString()
             : "unknown";
+
+    /// <summary>
+    /// The network a client is limited by: its IPv4 address, or the /64 of its IPv6 address,
+    /// because one line usually has a whole /64 and could change addresses to escape a limit.
+    /// </summary>
+    internal static string ClientNetwork(HttpContext context)
+    {
+        if (context.Connection.RemoteIpAddress is not { AddressFamily: AddressFamily.InterNetworkV6, IsIPv4MappedToIPv6: false } address)
+        {
+            return ClientAddress(context);
+        }
+
+        var bytes = address.GetAddressBytes();
+        bytes.AsSpan(8).Clear();
+        return new IPAddress(bytes) + "/64";
+    }
+
+    /// <summary>
+    /// True for a sign-in path in any spelling the server answers: any case, a trailing slash,
+    /// and doubly encoded characters or dot segments. OpenIddict compares its endpoints with the
+    /// request's <see cref="Uri"/>, which decodes those once more than <see cref="HttpRequest.Path"/>.
+    /// </summary>
+    internal static bool IsSignInPath(PathString path)
+    {
+        return Matches(path)
+            || (Uri.TryCreate("http://localhost" + path.ToUriComponent(), UriKind.Absolute, out var uri)
+                && Matches(new PathString(uri.AbsolutePath)));
+
+        static bool Matches(PathString candidate) => Array.Exists(
+            SignInPaths,
+            signInPath => candidate.StartsWithSegments(signInPath, StringComparison.OrdinalIgnoreCase));
+    }
 
     // The subject and the OAuth client of an authenticated request (OpenIddict puts the client
     // in "client_id"; "azp" is the OpenID Connect name for it).

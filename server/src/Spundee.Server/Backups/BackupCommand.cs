@@ -138,6 +138,8 @@ internal static class BackupCommand
             await output.WriteLineAsync(
                 $"Restored into {Path.GetFullPath(options["--data"])}: database (SHA-256 and integrity checked), " +
                 $"{result.Blobs} attachments (hashes checked), {result.KeyRingFiles} key ring files.");
+            await output.WriteLineAsync(
+                $"Revoked {result.RevokedTokens} OAuth tokens and {result.RevokedAuthorizations} authorizations: every client must sign in again.");
             return 0;
         }
         finally
@@ -287,7 +289,8 @@ internal static class BackupCommand
           Spundee.Server backup run [--data <data folder>] [--target <backup folder>] [--public-key <file>]
               Writes a snapshot now (elevated console on the PC: the data folder is locked down).
           Spundee.Server backup restore <snapshot or backup folder> --data <empty data folder> [--private-key <file>]
-              Restores a snapshot (the newest one of a backup folder) and checks it.
+              Restores a snapshot (the newest one of a backup folder), checks it and
+              revokes every sign-in in it: every client must sign in again.
           Spundee.Server backup keygen --out <folder>
               Creates the backup key pair; asks for the private key's password (hidden).
 

@@ -56,6 +56,9 @@ Not needed for local implementation details that are easy to change and affect o
 | [0019](0019-record-entries-on-create.md) | Recording entries on create, transfer records, and repair from the journal | Accepted |
 | [0020](0020-trading212-import-cli.md) | Local read-only Trading 212 import CLI before the backend | Accepted |
 | [0021](0021-backend-and-sync.md) | Backend on the home PC: ASP.NET Core with SQLite, HTTPS tunnel with OAuth, hand-written sync | Accepted |
+| [0022](0022-realised-gains-report.md) | Realised gains report for the Czech tax year (FIFO, ČNB rates, time test) | Accepted |
 | [0023](0023-web-frontend-stack.md) | Web frontend in React with TypeScript, served by the ASP.NET server behind a cookie BFF | Accepted |
 | [0024](0024-server-backups.md) | Server backups: VACUUM INTO snapshots, encryption to an owner-held RSA key, 14/8/12 rotation | Accepted |
+| [0025](0025-sign-in-implementation.md) | Sign-in implementation: Google through the ASP.NET Core handler, server-made keys, one audience per resource | Accepted |
 | [0026](0026-confirm-account-once.md) | Confirm an account once, then write ordinary entries without asking | Accepted |
+| [0027](0027-trading212-server-import.md) | Trading 212 import as a server job, with a one-time copy of the CLI store | Accepted |

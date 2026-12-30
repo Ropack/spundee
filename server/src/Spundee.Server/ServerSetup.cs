@@ -3,12 +3,15 @@ using System.Runtime.Versioning;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging.EventLog;
+using Spundee.Server.Auth;
 using Spundee.Server.Backups;
 using Spundee.Server.Blobs;
 using Spundee.Server.Configuration;
 using Spundee.Server.Data;
 using Spundee.Server.Exposure;
+using Spundee.Server.Features.Account;
 using Spundee.Server.Features.Health;
+using Spundee.Server.Investments;
 using Spundee.Server.Jobs;
 using Spundee.Server.Secrets;
 
@@ -45,6 +48,7 @@ public static class ServerSetup
             services.AddHostedService<DatabaseInitializer>();
             services.AddSpundeeJobs(paths);
             services.AddSpundeeBackups(builder.Configuration);
+            services.AddTrading212Sync(builder.Configuration);
 
             var pipeSettings = new SecretPipeSettings();
             builder.Configuration.GetSection(SecretPipeSettings.SectionName).Bind(pipeSettings);
@@ -52,6 +56,9 @@ public static class ServerSetup
             services.AddSingleton<SecretPipeListener>();
             services.AddHostedService(sp => sp.GetRequiredService<SecretPipeListener>());
         }
+
+        // After the database initializer: the auth initializer reads the secret store at start.
+        services.AddSpundeeAuth(builder.Configuration, builder.Environment, IsGeneratingOpenApiDocument());
 
         services.AddSingleton<IBlobStore>(new FolderBlobStore(paths.BlobDirectory));
 
@@ -78,20 +85,32 @@ public static class ServerSetup
 
     public static WebApplication UseSpundeeServer(this WebApplication app)
     {
-        // First: forwarded headers from the tunnel, HSTS, security headers, request log.
+        // The order matters:
+        // 1. forwarded headers, so everything after them sees the client's address and scheme;
+        // 2. rate limits per client address, before anything answers a sign-in request;
+        // 3. authentication, which itself answers token, revocation, discovery and Google
+        //    callback requests, and authorization, which sets the user from the access token;
+        // 4. the rate limit per signed-in client, which needs that user;
+        // 5. the endpoints.
+
+        // Forwarded headers from the tunnel, HSTS, security headers, request log.
         app.UseSpundeeExposure();
 
         if (app.Environment.IsDevelopment())
         {
             // The OpenAPI document and Swagger UI are off in production (ADR-0021). The
             // document is also written at build time to server/openapi/.
-            app.MapOpenApi();
+            app.MapOpenApi().AllowAnonymous();
             app.UseSwaggerUI(options => options.SwaggerEndpoint("/openapi/v1.json", "Spundee server"));
         }
 
-        app.UseSpundeeRateLimiting();
+        app.UseSpundeeAddressRateLimiting();
 
+        // From here on every endpoint requires a token unless it allows anonymous access.
+        app.UseSpundeeAuth();
+        app.UseSpundeeClientRateLimiting();
         app.MapHealthEndpoints();
+        app.MapAccountEndpoints();
 
         return app;
     }

@@ -4,8 +4,8 @@ using Spundee.Server.Configuration;
 namespace Spundee.Server.Jobs;
 
 /// <summary>
-/// Quartz.NET with a persistent job store in the server database (ADR-0021). There are no jobs
-/// yet; each later job is idempotent and resumes from a stored cursor after the PC was off.
+/// Quartz.NET with a persistent job store in the server database (ADR-0021). The jobs
+/// register themselves (backups, Trading 212); each is idempotent and catches up after the PC was off.
 /// </summary>
 /// <remarks>
 /// The job store tables are created by an EF Core migration (<c>InitialCreate</c>), so all

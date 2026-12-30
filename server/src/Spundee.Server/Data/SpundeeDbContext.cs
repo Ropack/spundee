@@ -1,4 +1,6 @@
 using Microsoft.EntityFrameworkCore;
+using Spundee.Server.Auth;
+using Spundee.Server.Investments;
 using Spundee.Server.Secrets;
 
 namespace Spundee.Server.Data;
@@ -12,8 +14,30 @@ public sealed class SpundeeDbContext(DbContextOptions<SpundeeDbContext> options)
     /// <summary>Encrypted secrets (see <see cref="ISecretStore"/>).</summary>
     public DbSet<StoredSecret> Secrets => Set<StoredSecret>();
 
+    /// <summary>Allow-listed accounts that signed in (see <see cref="SpundeeUser"/>).</summary>
+    public DbSet<SpundeeUser> Users => Set<SpundeeUser>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        // OpenIddict applications, authorizations, scopes and tokens (OpenIddict* tables).
+        modelBuilder.UseOpenIddict();
+
+        // Trading 212 history (invest_* tables).
+        modelBuilder.AddInvestments();
+
+        modelBuilder.Entity<SpundeeUser>(user =>
+        {
+            user.ToTable("users");
+            user.HasKey(u => u.Id);
+            user.Property(u => u.Id).HasColumnName("id");
+            user.Property(u => u.GoogleSubject).HasColumnName("google_subject").HasMaxLength(255);
+            user.HasIndex(u => u.GoogleSubject).IsUnique();
+            user.Property(u => u.Email).HasColumnName("email").HasMaxLength(320);
+            user.Property(u => u.DisplayName).HasColumnName("display_name").HasMaxLength(200);
+            user.Property(u => u.CreatedAtUtc).HasColumnName("created_at_utc");
+            user.Property(u => u.LastSignInAtUtc).HasColumnName("last_sign_in_at_utc");
+        });
+
         modelBuilder.Entity<StoredSecret>(secret =>
         {
             secret.ToTable("secrets");

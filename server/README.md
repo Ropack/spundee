@@ -2,11 +2,12 @@
 
 ASP.NET Core server (C#, .NET 10 LTS) decided in
 [ADR-0021](../docs/decisions/0021-backend-and-sync.md). It runs on the owner's Windows PC as a
-Windows service and can later run as a Linux container. This is the skeleton (TREK-107) plus
-the secret store (TREK-109), the tunnel hardening (TREK-108) and backups (TREK-110): no
-authentication yet (TREK-26), no data endpoints. Keep the tunnel off until authentication exists.
-Publishing on the internet (Tailscale Funnel, Cloudflare Tunnel fallback), the off switch,
-patching and redeploying: [docs/server-exposure.md](../docs/server-exposure.md).
+Windows service and can later run as a Linux container. So far: the skeleton (TREK-107), the
+secret store (TREK-109), the tunnel hardening (TREK-108), backups (TREK-110) and sign-in
+(TREK-26, see *Sign-in*) and the Trading 212 import (TREK-112, see *Trading 212*). No data
+endpoints yet. Publishing on the internet (Tailscale Funnel,
+Cloudflare Tunnel fallback), the off switch, patching and redeploying:
+[docs/server-exposure.md](../docs/server-exposure.md).
 
 ## Layout
 
@@ -23,11 +24,13 @@ server/
     Configuration/             data paths
     Data/                      EF Core DbContext, startup migration, Migrations/
     Blobs/                     IBlobStore and the SHA-256 keyed folder store
-    Jobs/                      Quartz.NET with the persistent store (no jobs yet)
+    Jobs/                      Quartz.NET with the persistent store; each feature registers its own jobs
     Secrets/                   Data Protection setup, ISecretStore, the secrets pipe and command
+    Auth/                      OpenIddict OAuth server, Google sign-in, allow-list, clients
     Backups/                   nightly snapshot job, encryption, rotation, restore and the backup command
+    Investments/               Trading 212 import: read-only client, sync job, CLI store migration
     Exposure/                  forwarded headers, HSTS and security headers, rate limits, request log
-    Features/<Feature>/        minimal API endpoints grouped by feature (Health so far)
+    Features/<Feature>/        minimal API endpoints grouped by feature (Health, Account)
   tests/Spundee.Server.Tests/  xUnit v3, WebApplicationFactory against a temporary SQLite file
 ```
 
@@ -74,12 +77,153 @@ registry key, written by `deploy/set-service-setting.ps1`, so a publish never ov
 | `Spundee:Backup:Enabled` | `true` | The nightly job. |
 | `Spundee:Backup:Schedule` | `0 30 2 * * ?` | Quartz cron expression, server local time (02:30). |
 | `Spundee:Backup:KeepDaily` / `KeepWeekly` / `KeepMonthly` | 14 / 8 / 12 | Rotation. |
+| `Spundee:Trading212:Enabled` | `true` | The Trading 212 sync (see *Trading 212*). It does nothing until its key is set. |
+| `Spundee:Trading212:Schedule` | `0 20 0/6 * * ?` | Quartz cron expression, server local time (every six hours). |
+| `Spundee:Trading212:CatchUpDelay` | `00:02:00` | Delay after server start of the catch-up run. |
 | `Spundee:Secrets:PipeName` | `spundee-server-secrets` | Name of the local secrets pipe. The command reads `Spundee__Secrets__PipeName` from its environment. |
+| `Spundee:Auth:Issuer` | none (`http://localhost:5080` in Development) | **Required.** The public origin, for example `https://pc.tailnet.ts.net`: the OAuth issuer and the base of the resources `/api` and `/mcp`. See *Sign-in*. |
+| `Spundee:Auth:GoogleClientId` | none | Client id of the Google Cloud OAuth client. Without it (or without the secret `google.client-secret`) every sign-in is refused. |
+| `Spundee:Auth:AllowedGoogleSubjects:<n>` | none | Google account subjects allowed to sign in (the owner and the partner). |
+| `Spundee:Auth:Clients:<client id>` | see `appsettings.json` | The pre-registered OAuth clients. |
+| `Spundee:Auth:AccessTokenLifetime`, `Spundee:Auth:RefreshTokenLifetime` | `00:15:00`, `30.00:00:00` | Token lifetimes. |
+| `Spundee:Auth:RefreshTokenReuseLeeway` | `00:00:30` | How long a redeemed refresh token still works (a retry after a lost response). |
 
 Outside Development the server refuses to start without a Data Protection certificate. In
 Development without one the key ring is stored unencrypted (Data Protection logs a warning).
 
-`GET /health` answers 200 with an empty body when the database opens, 503 otherwise.
+`GET /health` answers 200 with an empty body when the database opens, 503 otherwise. Apart from
+the OAuth endpoints it is the only path that works without a token; every other path, including
+one that does not exist, answers 401 without an access token for the app API.
+
+## Sign-in
+
+The server is its own OAuth 2.1 / OpenID Connect authorization server (OpenIddict, ADR-0021;
+details in [ADR-0025](../docs/decisions/0025-sign-in-implementation.md)). People sign in with
+Google; only the Google accounts on the allow-list are accepted, matched on the account's
+stable subject (`sub`) with a verified e-mail address, never on the e-mail address alone.
+
+### Endpoints
+
+| Path | What |
+|---|---|
+| `/.well-known/openid-configuration`, `/.well-known/oauth-authorization-server` | Server metadata (the same document) |
+| `/.well-known/jwks` | Public token signing key |
+| `/connect/authorize` | Authorization (code flow, PKCE `S256` required, `plain` refused) |
+| `/connect/token` | Code exchange and refresh (refresh tokens rotate; reusing a used one after 30 seconds revokes the chain) |
+| `/connect/revoke` | Sign-out: revoke a refresh or access token |
+| `/signin-google` | Google's redirect back to the server |
+| `/.well-known/oauth-protected-resource/mcp` | Protected resource metadata of `/mcp` (RFC 9728) |
+| `/api/me` | The signed-in user (needs an app API token) |
+
+Clients are pre-registered in `appsettings.json` (`Spundee:Auth:Clients`); there is no dynamic
+client registration. At every start the server makes its registrations match that list and
+deletes any other (with its tokens).
+
+| Client id | Type | Resource | Redirect URIs |
+|---|---|---|---|
+| `spundee-app` | public | `api` | `cz.ropack.spundee:/oauth2redirect` (Android, iOS), `http://127.0.0.1/oauth2redirect` (Windows, any port) |
+| `spundee-cli` | public | `api` | `http://127.0.0.1/callback` (any port) |
+| `spundee-web` | confidential (the server's own BFF, TREK-106) | `api` | `<issuer>/bff/signin-oidc` |
+| `claude-ai` | public | `mcp` | `https://claude.ai/api/mcp/auth_callback` |
+| `claude-code` | public | `mcp` | `http://localhost/callback`, `http://127.0.0.1/callback` (any port) |
+
+A loopback redirect registered without a port matches any port (RFC 8252). Each resource is its
+own token audience: `<issuer>/api` and `<issuer>/mcp`. A client asks for one with the scope `api`
+or `mcp`, or with the resource indicator (RFC 8707). A token for `/mcp` gets 401 on the app API.
+Access tokens last 15 minutes and are checked against the token table, so a revoked one stops
+working at once. They are accepted in the `Authorization: Bearer` header only, never in the
+query string or a form body. Refresh tokens last 30 days from their last use and rotate: every
+refresh returns a new one. A redeemed refresh token still works for 30 seconds
+(`Spundee:Auth:RefreshTokenReuseLeeway`), so a client that lost the response can retry; used
+again after that, the server revokes the whole chain.
+
+The token signing and encryption keys (`oauth.signing-key`, `oauth.encryption-key`) and the
+BFF's client secret (`oauth.client-secret.spundee-web`) are created by the server on its first
+start and kept in the secret store. Only the Google client secret is yours to set.
+
+Outside Development the OAuth endpoints require HTTPS as the server sees the request. Behind
+the tunnel that comes from the forwarded headers (TREK-108); without them every OAuth request
+gets 400.
+
+### Owner setup
+
+Do these once, after the tunnel gives the server its public name (TREK-108). `<public name>`
+below is that name, for example `pc.tailnet.ts.net`.
+
+1. **Issuer.** In an elevated PowerShell, from the repository root:
+
+   ```powershell
+   .\server\deploy\set-service-setting.ps1 -Name Spundee__Auth__Issuer -Value https://<public name>
+   ```
+
+   `install-service.ps1 -Issuer https://<public name>` does the same; the install refuses to run
+   without an issuer, because the server does not start without one. Changing the issuer later
+   makes every client sign in again.
+
+2. **Google Cloud OAuth client.** In the [Google Cloud console](https://console.cloud.google.com/):
+   1. Create a project (for example "Spundee").
+   2. *Google Auth Platform*, *Branding*: app name "Spundee", your e-mail address as support and
+      developer contact. *Audience*: user type **External**; leave the publishing status on
+      **Testing** and add your and your partner's Google accounts as **test users** (only they
+      can then reach the consent screen). *Data access*: the scopes `openid`, `email` and
+      `profile` (no sensitive scopes, so no verification).
+   3. *Clients*, *Create client*: type **Web application**, name "Spundee server".
+      **Authorized redirect URI**: `https://<public name>/signin-google`. Add
+      `http://localhost:5080/signin-google` too if you want to sign in against `dotnet run`.
+      No JavaScript origins.
+   4. Store the **client id** (not secret) as a service setting:
+
+      ```powershell
+      .\server\deploy\set-service-setting.ps1 -Name Spundee__Auth__GoogleClientId -Value <client id>.apps.googleusercontent.com
+      ```
+
+   5. Store the **client secret** through the secret store (hidden prompt, in your own console):
+
+      ```powershell
+      & "$env:ProgramFiles\Spundee\Server\Spundee.Server.exe" secrets set google.client-secret
+      ```
+
+      Never put it in a setting, a file or the repository.
+
+3. **Restart** the service (`Restart-Service SpundeeServer`). The server reads the Google client
+   secret at start, so restart after every change to it.
+
+4. **Allow-list.** Google does not show an account's subject anywhere convenient, so let the
+   server tell you: sign in once with each account (for example from the app or from Claude).
+   The server refuses each attempt and logs a warning in the Windows Application event log,
+   source `SpundeeServer`: *Sign-in refused for Google subject 1234... (email_verified: True):
+   not on the allow-list.* Sign in with one account at a time, so you know whose subject is
+   whose. Then:
+
+   ```powershell
+   .\server\deploy\set-service-setting.ps1 -Name Spundee__Auth__AllowedGoogleSubjects__0 -Value <your subject>
+   .\server\deploy\set-service-setting.ps1 -Name Spundee__Auth__AllowedGoogleSubjects__1 -Value <partner's subject>
+   Restart-Service SpundeeServer
+   ```
+
+   The subjects are not secret, but they identify your Google accounts: keep them out of the
+   repository. Removing a subject ends that account's access at its next token refresh (an
+   access token already issued still works for up to 15 minutes).
+
+5. **claude.ai connector** (when `/mcp` exists, TREK-71): in claude.ai, add a custom connector
+   with the URL `https://<public name>/mcp` and, in its advanced settings, the OAuth client id
+   `claude-ai` without a client secret.
+
+In Development (`dotnet run`) the issuer is `http://localhost:5080`. Set the Google client id as
+an environment variable (`Spundee__Auth__GoogleClientId`) and the secret with
+`dotnet run --project src/Spundee.Server -- secrets set google.client-secret` while the server
+runs, then restart it.
+
+### Manual checks
+
+Tests run the whole flow against a fake Google (`tests/Spundee.Server.Tests/FakeGoogle.cs`).
+With the real Google, after the owner setup:
+
+1. Sign in from a client with an allow-listed account: it succeeds, and `GET /api/me` shows you.
+2. Sign in with another Google account (a test user that is not on the allow-list): refused with
+   `access_denied`, and the event log shows its subject.
+3. `https://<public name>/.well-known/oauth-protected-resource/mcp` names
+   `https://<public name>/mcp` as `resource` and `https://<public name>/` as authorization server.
 
 ## Database and migrations
 
@@ -97,7 +241,8 @@ dotnet ef migrations add <Name> -p src/Spundee.Server -o Data/Migrations
 The scripts need an elevated PowerShell and the .NET 10 SDK. Run them from the repository root.
 
 ```powershell
-.\server\deploy\install-service.ps1        # install, or update after a code change
+.\server\deploy\install-service.ps1 -Issuer https://<public name>   # first install (see Sign-in)
+.\server\deploy\install-service.ps1        # update after a code change (keeps the issuer)
 .\server\deploy\uninstall-service.ps1      # remove the service, keep the data
 ```
 
@@ -294,6 +439,76 @@ the certificate scripts (against the current user's store). These need the real 
    that a secret set before is still used by the server (once a job reads one), or that the
    service log shows no Data Protection decryption errors after start.
 
+## Trading 212
+
+Decision: [ADR-0027](../docs/decisions/0027-trading212-server-import.md). A Quartz job pulls the
+owner's Trading 212 history (filled orders with charges, dividends, cash transactions) into the
+`invest_*` tables, with the import rules of the `invest` CLI
+([ADR-0020](../docs/decisions/0020-trading212-import-cli.md)). It runs every six hours and two
+minutes after the server starts, so time the PC was off is caught up.
+
+- **Read-only**: GET requests to the three history endpoints of `live.trading212.com`, nothing
+  else, and no redirects. It waits as the `x-ratelimit-*` headers say.
+- **Incremental**: a run stops after the first page it already knows. A run that did not finish
+  leaves `sync_started_at_utc` set in `invest_sync_state`, and the next one reads every page, so
+  no gap remains.
+- **Values** are exact decimal text and UTC text, as in the CLI store. Items the mapping does not
+  understand are kept in `invest_raw_items` and logged as a warning (field names, never values).
+- `invest_manual_splits` is for stock splits the API does not return. The sync never touches it;
+  nothing writes it yet.
+- Failures are errors in the event log with a code (`unauthorized`, `scope_missing`,
+  `rate_limited`, `network_error`, ...). The key, amounts and holdings are never logged.
+
+### Owner setup
+
+1. **Copy the CLI store** (once, before setting the key), so nothing imported from CSV files is
+   lost and the first sync is short. The updated server must have started once, to create the
+   tables. In an elevated PowerShell (if you elevate with another account, write out the path of
+   your own profile instead of `$env:APPDATA`):
+
+   ```powershell
+   Stop-Service SpundeeServer
+   & "$env:ProgramFiles\Spundee\Server\Spundee.Server.exe" invest migrate --from "$env:APPDATA\spundee\invest\trading212.db"
+   Start-Service SpundeeServer
+   ```
+
+   It copies in one transaction, compares row counts, every value and the totals, and keeps
+   nothing when they differ. It prints row counts only, and opens the CLI store read-only. It
+   refuses while the service runs; a server started another way (`dotnet run`, a container) is not
+   detected, so stop that yourself. If the
+   server has imported data already it refuses; `--replace` deletes that data first (not the
+   manual splits), and the next sync fetches again what the CLI store lacks.
+2. **Create an API key** in the Trading 212 app (Settings, API) for the Invest account with the
+   scopes `history:orders`, `history:dividends` and `history:transactions` only. Do not restrict
+   it to an IP address while the server runs on a home PC, whose public address changes.
+3. **Set both parts** in your own console, each at its hidden prompt:
+
+   ```powershell
+   & "$env:ProgramFiles\Spundee\Server\Spundee.Server.exe" secrets set trading212.api-key
+   & "$env:ProgramFiles\Spundee\Server\Spundee.Server.exe" secrets set trading212.api-secret
+   ```
+
+4. `Restart-Service SpundeeServer` (elevated) starts a sync two minutes later; otherwise the next
+   scheduled run uses the key. Then look in the event log, source `SpundeeServer`: no Trading 212
+   error or warning means it worked. A warning names the half of the key that is not set
+   (nothing was synced), or says that some items were kept raw but not understood.
+
+### Full sync after a mapping fix
+
+A sync normally reads only the newest pages. Items the mapping did not understand are kept raw,
+but after a fix of the mapping the older ones get their rows only when the whole history is read
+again. **So every deployed mapping fix needs a full sync.** In an elevated PowerShell, after
+`install-service.ps1`:
+
+```powershell
+Stop-Service SpundeeServer
+& "$env:ProgramFiles\Spundee\Server\Spundee.Server.exe" invest full-sync
+Start-Service SpundeeServer
+```
+
+It sets the mark of an unfinished sync, so the sync after the start reads every page. Rows that
+are already right stay as they are.
+
 ## Backups
 
 Decision: [ADR-0024](../docs/decisions/0024-server-backups.md). A Quartz job writes a snapshot
@@ -391,6 +606,13 @@ Restore writes into an **empty** data folder and checks everything: the database
 key ring file's SHA-256. When a check fails it removes what it wrote, so the folder is empty
 again for a retry (for example from an older snapshot). Give a snapshot folder, or the backup folder for its newest snapshot.
 
+**Everyone must sign in again after a restore.** The snapshot does not know which tokens were
+revoked after it was taken (a sign-out, a stolen device), so restore revokes every OAuth token
+and authorization in the restored database: the app, the CLI, the web app and the Claude
+connectors all go through Google sign-in once more. The command prints how many it revoked. This
+happens only in `backup restore`: copying a data folder by hand, or renaming `server.old` back,
+keeps the sign-ins as they are in that copy.
+
 ```powershell
 Stop-Service SpundeeServer
 Rename-Item "$env:ProgramData\spundee\server" server.old       # keep the old data until checked
@@ -418,7 +640,9 @@ passwords all work before you need them:
 2. Build the server: `dotnet publish server\src\Spundee.Server -c Release -o C:\spundee-drill`.
 3. Restore, in an elevated PowerShell, into the default data folder (empty on that machine):
    `C:\spundee-drill\Spundee.Server.exe backup restore <copy>\snapshots\<name> --data "$env:ProgramData\spundee\server" --private-key <key>`.
-   It prints the row count of every table; compare them with what you expect.
+   It prints the row count of every table; compare them with what you expect. It also prints how
+   many OAuth tokens and authorizations it revoked: every client must sign in again on the
+   restored server. The real server's sign-ins are not touched.
 4. Install with the certificate: `.\server\deploy\install-service.ps1 -ImportPfxPath <export>`
    (plus `import-dataprotection-certificate.ps1` for any later export). It locks the data folder
    down and starts the service; check that `/health` answers 200 and the event log shows no Data
@@ -428,4 +652,5 @@ passwords all work before you need them:
 
 CI runs the same round trip on every change (`BackupTests`): a snapshot while another connection
 writes, restore, compare counts and attachment hashes, and read a secret back through a server
-started on the restored folder.
+started on the restored folder. `AuthTests` signs in, backs up, signs out and restores: the old
+tokens are refused and a new sign-in works.

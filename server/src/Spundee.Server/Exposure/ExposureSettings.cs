@@ -37,25 +37,22 @@ public sealed class RateLimitSettings
     /// <summary>Length of one window in seconds.</summary>
     public int WindowSeconds { get; set; } = 60;
 
-    /// <summary>Requests per window from one client address, for every request.</summary>
+    /// <summary>
+    /// Requests per window from one client address, for every request. An IPv6 client counts as
+    /// its /64 network.
+    /// </summary>
     public int PermitsPerIp { get; set; } = 300;
 
     /// <summary>
-    /// Requests per window from one signed-in identity (subject and OAuth client), for every
-    /// request. Applies once authentication runs before the rate limiter (TREK-26).
+    /// Requests per window from one signed-in identity (subject and OAuth client), whatever
+    /// address they come from.
     /// </summary>
     public int PermitsPerClient { get; set; } = 300;
 
     /// <summary>
-    /// Requests per window from one client address to endpoints with the
-    /// <see cref="RateLimitPolicies.SignIn"/> policy (sign-in and token endpoints).
+    /// Requests per window from one client address to all sign-in paths together: the OAuth
+    /// authorization, token and revocation endpoints and the Google callback. One sign-in takes
+    /// four of them.
     /// </summary>
     public int SignInPermitsPerIp { get; set; } = 10;
-}
-
-/// <summary>Named rate limiting policies for <c>RequireRateLimiting</c>.</summary>
-public static class RateLimitPolicies
-{
-    /// <summary>Strict per-address limit for sign-in, authorize and token endpoints (TREK-26).</summary>
-    public const string SignIn = "sign-in";
 }
