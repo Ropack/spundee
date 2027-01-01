@@ -30,6 +30,8 @@ internal static partial class AuthorizationEndpoints
     /// <summary>Claim of the external Google cookie that carries Google's <c>email_verified</c>.</summary>
     public const string EmailVerifiedClaim = "email_verified";
 
+    private const string McpOwnerOnly = "Only the owner of this server can connect to its MCP endpoint.";
+
     private static readonly string[] McpScopesSupported = [OAuthServerInfo.McpScope, Scopes.OfflineAccess];
     private static readonly string[] BearerMethodsSupported = ["header"];
 
@@ -104,6 +106,20 @@ internal static partial class AuthorizationEndpoints
             return Refuse(Errors.AccessDenied, "This Google account is not allowed to use this server.");
         }
 
+        // OpenIddict has checked the scopes and resource indicators against the client's
+        // permissions. A client that asks for a resource by scope only (the app) gets the
+        // resource of that scope as the audience.
+        var scopes = request.GetScopes();
+        var resources = request.GetResources()
+            .Concat(scopes.Select(server.ResourceOfScope).OfType<string>())
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        if (resources.Contains(server.McpResource, StringComparer.Ordinal) && !gate.IsOwner(googleSubject))
+        {
+            LogMcpRefused(logger, request.ClientId ?? "(none)");
+            return Refuse(Errors.AccessDenied, McpOwnerOnly);
+        }
+
         var now = time.GetUtcNow().UtcDateTime;
         var user = await db.Users.SingleOrDefaultAsync(u => u.GoogleSubject == googleSubject, context.RequestAborted);
         if (user is null)
@@ -125,15 +141,7 @@ internal static partial class AuthorizationEndpoints
             .SetClaim(Claims.Name, user.DisplayName)
             .SetClaim(Claims.Email, user.Email);
 
-        // OpenIddict has checked the scopes and resource indicators against the client's
-        // permissions. A client that asks for a resource by scope only (the app) gets the
-        // resource of that scope as the audience.
-        var scopes = request.GetScopes();
         identity.SetScopes(scopes);
-        var resources = request.GetResources()
-            .Concat(scopes.Select(server.ResourceOfScope).OfType<string>())
-            .Distinct(StringComparer.Ordinal)
-            .ToList();
         identity.SetResources(resources);
         identity.SetDestinations(Destinations);
 
@@ -141,7 +149,7 @@ internal static partial class AuthorizationEndpoints
         return Results.SignIn(new ClaimsPrincipal(identity), properties: null, OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
     }
 
-    private static async Task<IResult> ExchangeAsync(HttpContext context, SignInGate gate, SpundeeDbContext db)
+    private static async Task<IResult> ExchangeAsync(HttpContext context, SignInGate gate, OAuthServerInfo server, SpundeeDbContext db)
     {
         var request = context.GetOpenIddictServerRequest()
             ?? throw new InvalidOperationException("The OpenID Connect request cannot be retrieved.");
@@ -162,6 +170,12 @@ internal static partial class AuthorizationEndpoints
         if (result.Principal is null || user is null || !gate.IsAllowed(user.GoogleSubject, emailVerified: true))
         {
             return Refuse(Errors.InvalidGrant, "The account is no longer allowed to use this server.");
+        }
+
+        // The same for the owner setting and a sign-in for /mcp.
+        if (result.Principal.HasResource(server.McpResource) && !gate.IsOwner(user.GoogleSubject))
+        {
+            return Refuse(Errors.InvalidGrant, McpOwnerOnly);
         }
 
         var identity = new ClaimsIdentity(
@@ -218,6 +232,10 @@ internal static partial class AuthorizationEndpoints
     [LoggerMessage(Level = LogLevel.Warning, Message =
         "Sign-in refused for Google subject {GoogleSubject} (email_verified: {EmailVerified}): not on the allow-list.")]
     private static partial void LogRefused(ILogger logger, string googleSubject, bool emailVerified);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message =
+        "Sign-in for /mcp refused for client {ClientId}: the account is not the owner (Spundee:Auth:OwnerGoogleSubject).")]
+    private static partial void LogMcpRefused(ILogger logger, string clientId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "User {UserId} signed in for client {ClientId}.")]
     private static partial void LogSignedIn(ILogger logger, Guid userId, string clientId);

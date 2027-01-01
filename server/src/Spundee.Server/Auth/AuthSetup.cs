@@ -182,7 +182,8 @@ internal static class AuthSetup
             .AddPolicy(OAuthServerInfo.ApiPolicy, policy => RequireApi(policy, server))
             .AddPolicy(OAuthServerInfo.OwnerPolicy, policy => RequireApi(policy, server).AddRequirements(new OwnerRequirement()))
             .AddPolicy(OAuthServerInfo.McpPolicy, policy => RequireAudience(
-                policy, OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, server.McpResource))
+                policy, OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, server.McpResource)
+                .AddRequirements(new OwnerRequirement()))
             // Every endpoint without its own authorization metadata needs an app API token or a web session.
             .SetFallbackPolicy(RequireApi(new AuthorizationPolicyBuilder(), server).Build());
         services.AddScoped<IAuthorizationHandler, OwnerRequirementHandler>();
