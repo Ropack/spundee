@@ -50,6 +50,7 @@ public static class ServerSetup
             services.AddSpundeeJobs(paths);
             services.AddSpundeeBackups(builder.Configuration);
             services.AddTrading212Sync(builder.Configuration);
+            services.AddSpundeeTokenPruning();
 
             var pipeSettings = new SecretPipeSettings();
             builder.Configuration.GetSection(SecretPipeSettings.SectionName).Bind(pipeSettings);
