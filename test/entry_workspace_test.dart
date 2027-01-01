@@ -65,6 +65,9 @@ void main() {
       'source add',
       'source update',
       'source retire',
+      // Copy personal data to a folder, or write a home folder (TREK-91).
+      'backup run',
+      'backup restore',
     ];
     for (final command in writes) {
       expect(

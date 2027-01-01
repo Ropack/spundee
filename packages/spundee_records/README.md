@@ -115,7 +115,9 @@ named by its hash, so the same content is stored once and can be linked to sever
 - Errors are `RecordStoreException` with an `AttachmentErrors` code: `attachment_not_found`,
   `attachment_too_large`, `attachment_type_unsupported` (also an empty file),
   `attachment_read_failed`, `attachment_write_failed`.
-- Unlinking keeps the file. Removing unused files belongs with the backup work (TREK-91).
+- Unlinking keeps the file; nothing removes unused files yet. The backup
+  ([ledger README](../spundee_ledger/README.md#backup)) copies every attachment the database
+  lists, through `snapshotDatabase` and `inspectDatabase` (`lib/src/database_backup.dart`).
 
 ## Native SQLite in a compiled program
 
