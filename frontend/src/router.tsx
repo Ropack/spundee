@@ -6,6 +6,8 @@ import {
 } from '@tanstack/react-router';
 import { NotFound } from './pages/NotFound';
 import { Overview } from './pages/Overview';
+import { parseTradesSearch } from './pages/trades/search';
+import { Trades } from './pages/trades/Trades';
 import { Shell } from './shell/Shell';
 
 const rootRoute = createRootRoute({ component: Shell, notFoundComponent: NotFound });
@@ -16,7 +18,14 @@ const overviewRoute = createRoute({
   component: Overview,
 });
 
-const routeTree = rootRoute.addChildren([overviewRoute]);
+const tradesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/trades',
+  validateSearch: parseTradesSearch,
+  component: Trades,
+});
+
+const routeTree = rootRoute.addChildren([overviewRoute, tradesRoute]);
 
 export function createAppRouter(history?: RouterHistory) {
   return createRouter({ routeTree, ...(history && { history }) });

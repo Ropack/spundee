@@ -4,10 +4,11 @@ using Microsoft.AspNetCore.Authentication.Google;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Data.Sqlite;
 using Spundee.Server;
+using Spundee.Server.DevHost;
 
 // The real server with a fake Google sign-in, to look at the web frontend in a browser without
 // an account and without anyone's data (frontend/README.md). It listens on localhost only, uses a
-// new temporary data folder and never contacts Google. It is a test tool: never deploy it.
+// new temporary data folder with made-up trades and never contacts Google. It is a test tool: never deploy it.
 // Not port 5080: the tunnel publishes that one, and nobody outside may reach a fake sign-in.
 const string Address = "http://localhost:5081";
 const string OwnerSubject = "1";
@@ -61,7 +62,10 @@ app.MapGet("/fake-google", (HttpRequest request) =>
 app.UseSpundeeServer();
 try
 {
-    await app.RunAsync();
+    await app.StartAsync();
+    // After the start: it migrates the new database.
+    await MadeUpTrades.AddAsync(app.Services);
+    await app.WaitForShutdownAsync();
 }
 finally
 {

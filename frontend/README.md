@@ -28,8 +28,8 @@ pnpm api:generate      # src/api/schema.d.ts, after the server's OpenAPI documen
 
 ## Run it with a made-up sign-in
 
-`server/tests/Spundee.Server.DevHost` is the real server with a fake Google page and an empty
-temporary database. It needs no account and touches nobody's data.
+`server/tests/Spundee.Server.DevHost` is the real server with a fake Google page and a
+temporary database that holds made-up trades. It needs no account and touches nobody's data.
 
 ```bash
 cd server
@@ -52,7 +52,7 @@ To use another server, start Vite with `SPUNDEE_SERVER=http://localhost:5080`; t
 src/api/        client for the app API and generated types (schema.d.ts, do not edit)
 src/auth/       who is signed in, sign-in address, sign-out
 src/shell/      frame of every page: header, navigation, sign-in
-src/pages/      one file per screen
+src/pages/      one file or folder per screen
 src/router.tsx  routes
 src/test/       fake server for the tests
 ```
