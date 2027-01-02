@@ -23,6 +23,7 @@
     "@mantine/hooks": "^9.9.2",
     "@tanstack/react-query": "^5.109.0",
     "@tanstack/react-router": "^1.172.1",
+    "@tanstack/react-table": "^9.3.8",
     "openapi-fetch": "^0.17.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"

@@ -3,3 +3,7 @@
 export 'account/account_client.dart';
 export 'account/models/current_user.dart';
 export 'health/health_client.dart';
+export 'investments/investments_client.dart';
+export 'investments/models/trade_item.dart';
+export 'investments/models/trade_page.dart';
+export 'investments/models/trade_total.dart';

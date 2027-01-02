@@ -45,6 +45,78 @@
           }
         }
       }
+    },
+    "/api/invest/trades": {
+      "get": {
+        "tags": [
+          "Investments"
+        ],
+        "summary": "The owner's trades, filtered and paged, with totals. Only the owner may call it.",
+        "operationId": "GetTrades",
+        "parameters": [
+          {
+            "name": "year",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "side",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TradePage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -74,6 +146,177 @@
             ]
           }
         }
+      },
+      "TradeItem": {
+        "required": [
+          "id",
+          "filledAtUtc",
+          "side",
+          "fillType",
+          "ticker",
+          "isin",
+          "name",
+          "quantity",
+          "price",
+          "instrumentCurrency",
+          "netValue",
+          "realisedPnl",
+          "accountCurrency"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "filledAtUtc": {
+            "type": "string"
+          },
+          "side": {
+            "type": "string"
+          },
+          "fillType": {
+            "type": "string"
+          },
+          "ticker": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isin": {
+            "type": "string"
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "quantity": {
+            "type": "string"
+          },
+          "price": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "instrumentCurrency": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "netValue": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "realisedPnl": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "accountCurrency": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "TradePage": {
+        "required": [
+          "items",
+          "page",
+          "pageSize",
+          "totalCount",
+          "totals",
+          "otherFillCount",
+          "years"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TradeItem"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "totalCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "totals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TradeTotal"
+            }
+          },
+          "otherFillCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "years": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        }
+      },
+      "TradeTotal": {
+        "required": [
+          "currency",
+          "side",
+          "count",
+          "netValue",
+          "realisedPnl",
+          "withoutNetValue"
+        ],
+        "type": "object",
+        "properties": {
+          "currency": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "side": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "netValue": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "realisedPnl": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "withoutNetValue": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
       }
     }
   },
@@ -83,6 +326,9 @@
     },
     {
       "name": "Account"
+    },
+    {
+      "name": "Investments"
     }
   ]
 }

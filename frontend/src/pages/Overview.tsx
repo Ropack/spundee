@@ -6,7 +6,7 @@ export function Overview() {
       <Title order={1} size="h3" mb="xs">
         Overview
       </Title>
-      <Text c="dimmed">There are no screens with data yet.</Text>
+      <Text c="dimmed">There is no overview yet.</Text>
     </>
   );
 }

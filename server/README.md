@@ -6,7 +6,8 @@ Windows service and can later run as a Linux container. So far: the skeleton (TR
 secret store (TREK-109), the tunnel hardening (TREK-108), backups (TREK-110), sign-in
 (TREK-26, see *Sign-in*), the Trading 212 import (TREK-112, see *Trading 212*), the web
 frontend's hosting and sign-in (TREK-106, see *Web frontend*) and the MCP endpoint for Claude
-(TREK-71, see *MCP endpoint*). No data endpoints yet.
+(TREK-71, see *MCP endpoint*). One data endpoint so far: `GET /api/invest/trades` (TREK-122, see
+*Trading 212*).
 Publishing on the internet (Tailscale Funnel,
 Cloudflare Tunnel fallback), the off switch, patching and redeploying:
 [docs/server-exposure.md](../docs/server-exposure.md).
@@ -34,7 +35,7 @@ server/
     Mcp/                       MCP endpoint /mcp and its tools
     Exposure/                  forwarded headers, HSTS and security headers, rate limits, request log
     Web/                       web frontend: cookie session, /bff endpoints, serving the build
-    Features/<Feature>/        minimal API endpoints grouped by feature (Health, Account)
+    Features/<Feature>/        minimal API endpoints grouped by feature (Health, Account, Investments)
   tests/Spundee.Server.Tests/  xUnit v3, WebApplicationFactory against a temporary SQLite file
   tests/Spundee.Server.DevHost/ the server with a fake Google sign-in, to try the web frontend
 ```
@@ -517,6 +518,14 @@ minutes after the server starts, so time the PC was off is caught up.
   nothing writes it yet.
 - Failures are errors in the event log with a code (`unauthorized`, `scope_missing`,
   `rate_limited`, `network_error`, ...). The key, amounts and holdings are never logged.
+
+### Reading the trades
+
+`GET /api/invest/trades` (owner only, see *Web frontend*) returns the trades newest first, 50 per
+page (`page`, `pageSize` up to 200), filtered by `year` (Europe/Prague), `side` (`BUY`, `SELL`)
+and `search` (part of an ISIN, ticker or name, up to 100 characters). With the page come the totals per account currency
+and side over all matching ordinary trades (splits are counted apart) and the years that have
+trades. Decimal values are text.
 
 ### Owner setup
 
