@@ -32,7 +32,9 @@ internal static partial class AuthorizationEndpoints
 
     private const string McpOwnerOnly = "Only the owner of this server can connect to its MCP endpoint.";
 
-    private static readonly string[] McpScopesSupported = [OAuthServerInfo.McpScope, Scopes.OfflineAccess];
+    // Without offline_access, which is no scope of the resource (MCP authorization). Claude adds it
+    // because the authorization server metadata lists it.
+    private static readonly string[] McpScopesSupported = [OAuthServerInfo.McpScope];
     private static readonly string[] BearerMethodsSupported = ["header"];
 
     public static IEndpointRouteBuilder MapAuthorizationEndpoints(this IEndpointRouteBuilder endpoints)

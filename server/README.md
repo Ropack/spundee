@@ -237,7 +237,7 @@ With the real Google, after the owner setup:
 ## MCP endpoint
 
 `/mcp` is for the owner's Claude chats ([ADR-0029](../docs/decisions/0029-remote-mcp-connector.md),
-Proposed). It speaks Streamable HTTP without sessions: POST only, GET and DELETE answer 405.
+Proposed). It speaks Streamable HTTP without sessions: POST only, other methods answer 405.
 
 - **Owner only.** It needs a token for `<issuer>/mcp` of the account in
   `Spundee:Auth:OwnerGoogleSubject`. The other allow-listed account gets `access_denied` at the
@@ -250,7 +250,9 @@ Proposed). It speaks Streamable HTTP without sessions: POST only, GET and DELETE
 |---|---|
 | `connection_status` | The owner's display name, and that the ledger is not available yet |
 
-Tools for reading (TREK-126) and writing (TREK-127) transactions follow.
+Tools for reading (TREK-126) and writing (TREK-127) transactions follow. The server refuses to
+start with any other tool while a public client may use `/mcp`; TREK-125 makes `claude-ai`
+confidential first.
 
 ## Web frontend
 

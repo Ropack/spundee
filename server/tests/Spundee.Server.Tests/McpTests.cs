@@ -1,7 +1,11 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Client;
+using ModelContextProtocol.Server;
+using Spundee.Server.Auth;
+using Spundee.Server.Mcp;
 using static Spundee.Server.Tests.AuthTestServer;
 
 namespace Spundee.Server.Tests;
@@ -35,6 +39,7 @@ public sealed class McpTests
         var tools = await client.ListToolsAsync(cancellationToken: Ct);
         var result = await client.CallToolAsync("connection_status", cancellationToken: Ct);
 
+        // A tool with ledger data needs TREK-125 first: the server refuses to start without it.
         var tool = Assert.Single(tools);
         Assert.Equal("connection_status", tool.Name);
         Assert.True(tool.ProtocolTool.Annotations?.ReadOnlyHint);
@@ -65,6 +70,10 @@ public sealed class McpTests
     [InlineData("POST")]
     [InlineData("GET")]
     [InlineData("DELETE")]
+    [InlineData("HEAD")]
+    [InlineData("PUT")]
+    [InlineData("PATCH")]
+    [InlineData("OPTIONS")]
     public async Task Without_a_token_the_401_names_the_resource_metadata_and_the_scope(string method)
     {
         await using var server = new AuthTestServer();
@@ -75,6 +84,8 @@ public sealed class McpTests
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
         AssertMcpChallenge(response);
+        // The MCP SDK sets no-store on its own answers only.
+        Assert.True(response.Headers.CacheControl?.NoStore);
     }
 
     [Fact]
@@ -97,6 +108,10 @@ public sealed class McpTests
     [Theory]
     [InlineData("GET")]
     [InlineData("DELETE")]
+    [InlineData("HEAD")]
+    [InlineData("PUT")]
+    [InlineData("PATCH")]
+    [InlineData("OPTIONS")]
     public async Task There_are_no_sessions_or_streams(string method)
     {
         await using var server = new AuthTestServer();
@@ -107,6 +122,40 @@ public sealed class McpTests
         using var response = await browser.SendAsync(request, Ct);
 
         Assert.Equal(HttpStatusCode.MethodNotAllowed, response.StatusCode);
+        Assert.Equal(["POST"], response.Content.Headers.Allow);
+        Assert.True(response.Headers.CacheControl?.NoStore);
+    }
+
+    /// <summary>
+    /// The guard of ADR-0029: no tool that could reach the ledger while <c>claude-ai</c> is public.
+    /// </summary>
+    [Fact]
+    public async Task Server_does_not_start_with_another_tool_while_a_client_of_mcp_is_public()
+    {
+        await using var factory = new SpundeeServerFactory(services: services =>
+            services.AddSingleton(McpServerTool.Create(() => "made up", new() { Name = "transactions" })));
+
+        var error = Assert.ThrowsAny<Exception>(() => factory.CreateBrowser());
+
+        Assert.Contains("transactions", error.Message, StringComparison.Ordinal);
+        Assert.Contains("claude-ai", error.Message, StringComparison.Ordinal);
+        Assert.Contains("TREK-125", error.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("connection_status", false, "mcp", true)]
+    [InlineData("transactions", true, "mcp", true)]
+    [InlineData("transactions", false, "api", true)]
+    [InlineData("transactions", false, "mcp", false)]
+    public void Ledger_tools_need_confidential_clients(string tool, bool confidential, string resource, bool allowed)
+    {
+        var client = new OAuthClientSettings { Confidential = confidential };
+        client.Resources.Add(resource);
+
+        var error = Record.Exception(() => McpSetup.RequireConfidentialClientsForLedgerTools(
+            [tool], [KeyValuePair.Create(ClaudeAi, client)]));
+
+        Assert.Equal(allowed, error is null);
     }
 
     [Theory]

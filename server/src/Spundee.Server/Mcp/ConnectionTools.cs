@@ -19,8 +19,10 @@ public sealed record ConnectionStatus(
 [McpServerToolType]
 internal sealed class ConnectionTools
 {
+    public const string StatusTool = "connection_status";
+
     [McpServerTool(
-        Name = "connection_status",
+        Name = StatusTool,
         Title = "Check the connection",
         ReadOnly = true,
         Destructive = false,
