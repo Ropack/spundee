@@ -16,7 +16,10 @@ import { type User, userQuery, useSignOut } from '../auth/user';
 import { SignIn } from './SignIn';
 
 /** Screens in the navigation. Each new screen adds its line here and its route in `router.tsx`. */
-const screens = [{ to: '/', label: 'Overview' }] as const;
+const screens = [
+  { to: '/', label: 'Overview', ownerOnly: false },
+  { to: '/trades', label: 'Trades', ownerOnly: true },
+] as const;
 
 /** The frame of every page. Signed-out visitors get the sign-in instead of navigation and page. */
 export function Shell() {
@@ -59,15 +62,17 @@ export function Shell() {
       {signedIn && (
         // Closed, it is only moved off the screen; inert takes its links out of the tab order.
         <AppShell.Navbar p="xs" aria-label="Screens" inert={!wide && !menuOpened}>
-          {screens.map(({ to, label }) => (
-            <NavLink
-              key={to}
-              renderRoot={(props) => <Link to={to} {...props} />}
-              label={label}
-              active={pathname === to}
-              onClick={menu.close}
-            />
-          ))}
+          {screens
+            .filter(({ ownerOnly }) => !ownerOnly || user.data?.isOwner)
+            .map(({ to, label }) => (
+              <NavLink
+                key={to}
+                renderRoot={(props) => <Link to={to} {...props} />}
+                label={label}
+                active={pathname === to}
+                onClick={menu.close}
+              />
+            ))}
         </AppShell.Navbar>
       )}
 
