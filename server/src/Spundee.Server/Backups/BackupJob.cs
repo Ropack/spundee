@@ -22,6 +22,12 @@ internal sealed partial class BackupJob(
     public async ValueTask Execute(IJobExecutionContext context, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
+        // The job store is persistent: the triggers of an earlier start still fire when it is off.
+        if (!settings.Enabled)
+        {
+            return;
+        }
+
         try
         {
             var target = settings.ResolveTarget(paths, environment.ContentRootPath);
