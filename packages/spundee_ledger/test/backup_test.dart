@@ -294,6 +294,141 @@ void main() {
     skip: Platform.isWindows ? false : 'Windows file locking only',
   );
 
+  test('includes the journal of a batch written before the copy', () async {
+    // `create` saves the journal, then the records. A batch that gets into
+    // the database copy must also be in the copied journal.
+    final late = FileLedgerBackup(
+      home: home,
+      clock: () => now,
+      snapshot: (source, copy) {
+        write(
+          file(home, 'batches/b-late.json').path,
+          file(
+            home,
+            'batches/b-test-1.json',
+          ).readAsStringSync().replaceAll('b-test-1', 'b-late'),
+        );
+        snapshotDatabase(source, copy);
+      },
+    );
+    final result = await late.run(target);
+    expect(result['batches'], 2);
+  });
+
+  test('copies a damaged attachment again', () async {
+    await backup().run(target);
+    final copy = file(target, attachmentFile());
+    final bytes = copy.readAsBytesSync();
+    copy.writeAsBytesSync([...bytes.take(bytes.length - 1), 0]);
+    now = now.add(const Duration(days: 1));
+
+    final result = await backup().run(target);
+
+    expect(result['attachments'], {'total': 1, 'copied': 1});
+    expect(copy.readAsBytesSync(), bytes);
+  });
+
+  test('restore warns about an attachment the manifest lacks', () async {
+    await backup().run(target);
+    final manifest = file(
+      '$target${_s}snapshots$_s${snapshots().single}',
+      'manifest.json',
+    );
+    final json = jsonDecode(manifest.readAsStringSync()) as Map;
+    (json['attachments'] as List).clear();
+    manifest.writeAsStringSync(jsonEncode(json));
+
+    final result = await backup().restore(
+      from: target,
+      into: '${temp.path}${_s}restored',
+    );
+
+    expect(
+      jsonEncode(result['warnings']),
+      allOf(contains('attachments_missing'), contains(attachment.sha256)),
+    );
+  });
+
+  test('restore warns about a batch record that was skipped', () async {
+    write(file(home, 'batches/b-broken.json').path, '{');
+    await expectLater(backup().run(target), _throwsCode('backup_incomplete'));
+
+    final result = await backup().restore(
+      from: target,
+      into: '${temp.path}${_s}restored',
+    );
+
+    expect(
+      jsonEncode(result['warnings']),
+      allOf(contains('batches_missing'), contains('b-broken.json')),
+    );
+  });
+
+  test('refuses Dropbox folders of linked accounts', () async {
+    for (final folder in ['Dropbox (Personal)', 'Dropbox (Made Up Ltd)']) {
+      await expectLater(
+        backup().run('${temp.path}$_s$folder${_s}backup'),
+        _throwsCode('unencrypted_cloud_target'),
+      );
+    }
+  });
+
+  Future<void> link(String path, String to) async {
+    // A junction needs no special right on Windows, a symbolic link does.
+    if (Platform.isWindows) {
+      final result = await Process.run('cmd', ['/c', 'mklink', '/J', path, to]);
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+    } else {
+      await Link(path).create(to);
+    }
+    // Removed before the folder around it, never through it.
+    addTearDown(
+      () => Process.runSync(
+        Platform.isWindows ? 'cmd' : 'rm',
+        Platform.isWindows ? ['/c', 'rmdir', path] : [path],
+      ),
+    );
+  }
+
+  test('refuses a link that leads into a cloud folder', () async {
+    final synced = Directory('${temp.path}${_s}OneDrive')..createSync();
+    await link('${temp.path}${_s}plain', synced.path);
+    await expectLater(
+      backup().run('${temp.path}${_s}plain${_s}backup'),
+      _throwsCode('unencrypted_cloud_target'),
+    );
+    expect(synced.listSync(), isEmpty);
+  });
+
+  test('refuses a link that leads into the home folder', () async {
+    await link('${temp.path}${_s}elsewhere', home);
+    await expectLater(
+      backup().run('${temp.path}${_s}elsewhere${_s}backup'),
+      _throwsCode('invalid_backup_target'),
+    );
+  });
+
+  test('removes the database copy a killed run left', () async {
+    write(file(home, 'records/.backup-killed/entries.db').path, 'made-up');
+    await backup().run(target);
+    expect(
+      Directory('$home${_s}records$_s.backup-killed').existsSync(),
+      isFalse,
+    );
+  });
+
+  test('removes only its own unfinished snapshots', () async {
+    await backup().run(target);
+    write(file(target, 'snapshots/.mine/note.txt').path, 'made-up');
+    write(file(target, 'snapshots/.partial-old/entries.db').path, 'made-up');
+    now = now.add(const Duration(days: 1));
+
+    await backup().run(target);
+
+    expect(snapshots(), contains('.mine'));
+    expect(snapshots(), isNot(contains('.partial-old')));
+  });
+
   test('fails without a store or journal', () async {
     final empty = FileLedgerBackup(home: '${temp.path}${_s}empty');
     await expectLater(empty.run(target), _throwsCode('nothing_to_back_up'));

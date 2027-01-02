@@ -63,5 +63,9 @@ do the same was open. The local store is temporary: it is to move to the server 
 - Without client-side encryption there is no off-site copy: a loss of the PC and its external
   disk together loses the local data (Spendee keeps the transactions themselves).
 - A failed scheduled run is visible only in the task result and the log.
+- The cloud folder check is a guard, not a guarantee. It knows the folder names of the common
+  sync clients and follows links; it does not find other clients (for example Nextcloud or Proton
+  Drive), renamed folders or ordinary folders a client is set to back up.
+- The Trading 212 store under `invest\` is not covered (TREK-124).
 - Revisit when the store moves to the server (TREK-92; its backups then cover it), or if the
   owner wants a plain cloud folder or built-in encryption.

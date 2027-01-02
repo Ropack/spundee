@@ -38,7 +38,7 @@ final _hash = RegExp(r'^[0-9a-f]{64}$');
 
 /// Folder names of the usual cloud sync clients.
 final _cloudFolder = RegExp(
-  r'^(onedrive( - .+)?|dropbox|google ?drive|my drive|m\u016fj disk|'
+  r'^(onedrive( - .+)?|dropbox( \(.+\))?|google ?drive|my drive|m\u016fj disk|'
   r'icloud ?drive)$',
   caseSensitive: false,
 );
@@ -48,12 +48,17 @@ class FileLedgerBackup implements LedgerBackup {
     required this.home,
     this.environment = const {},
     DateTime Function()? clock,
-  }) : _clock = clock ?? DateTime.now;
+    void Function(String source, String target)? snapshot,
+  }) : _clock = clock ?? DateTime.now,
+       _snapshotDatabase = snapshot ?? snapshotDatabase;
 
   /// The ledger home, `%APPDATA%\spundee`.
   final String home;
   final Map<String, String> environment;
   final DateTime Function() _clock;
+
+  /// Copies the database; replaced by tests to write while a run is going on.
+  final void Function(String source, String target) _snapshotDatabase;
 
   static final _s = Platform.pathSeparator;
 
@@ -65,8 +70,7 @@ class FileLedgerBackup implements LedgerBackup {
     _checkTarget(root);
     final records = RecordsLocation(home);
     final database = File(records.databasePath);
-    final journal = _journalFiles(home);
-    if (!database.existsSync() && journal.isEmpty) {
+    if (!database.existsSync() && _journalFiles(home).isEmpty) {
       throw LedgerException(
         'nothing_to_back_up',
         'There is no record store and no batch journal in $home.',
@@ -75,9 +79,9 @@ class FileLedgerBackup implements LedgerBackup {
     return _guardIo('backup_write_failed', () async {
       await Directory(root).create(recursive: true);
       await _mark(root);
-      final lock = await _lock(root);
+      final lock = await _lock(root, '.lock');
       try {
-        return await _snapshot(root, records, database, journal);
+        return await _snapshot(root, records, database);
       } finally {
         await lock.close();
       }
@@ -88,16 +92,11 @@ class FileLedgerBackup implements LedgerBackup {
     String root,
     RecordsLocation records,
     File database,
-    List<File> journal,
   ) async {
     final snapshots = Directory('$root${_s}snapshots');
     await snapshots.create(recursive: true);
     // Leftovers of interrupted runs; the lock says none is running.
-    for (final entity in snapshots.listSync(followLinks: false)) {
-      if (entity is Directory && _baseName(entity.path).startsWith('.')) {
-        await entity.delete(recursive: true);
-      }
-    }
+    await _removeLeftovers(snapshots, '.partial-');
 
     final now = _clock().toUtc();
     var name = _stamp(now);
@@ -113,44 +112,30 @@ class FileLedgerBackup implements LedgerBackup {
     // The database first: a journal or an attachment newer than it does no
     // harm (`record repair` adds missing records), the reverse would.
     if (database.existsSync()) {
-      // VACUUM INTO a private file, so writers are not held up by a slow
-      // backup folder.
-      final private = await Directory(records.directory).createTemp('.backup-');
-      try {
-        final copy = '${private.path}$_s$_databaseName';
-        try {
-          snapshotDatabase(database.path, copy);
-          summary = inspectDatabase(copy);
-        } on RecordStoreException catch (e) {
-          if (e.code == RecordStoreErrors.storeBusy ||
-              e.code == RecordStoreErrors.schemaTooNew) {
-            rethrow;
-          }
-          throw LedgerException('backup_source_damaged', e.message);
-        }
-        final stored = await File(copy)
-            .copy('${partial.path}$_s$_databaseName');
-        databaseEntry = {
-          'sha256': await _sha256(stored),
-          'schemaVersion': summary.schemaVersion,
-          'rowCounts': summary.rowCounts,
-        };
-      } finally {
-        await private.delete(recursive: true);
-      }
+      (databaseEntry, summary) = await _copyDatabase(
+        records,
+        database,
+        File('${partial.path}$_s$_databaseName'),
+      );
     }
+    // Listed only now: `create` saves the journal before the records, so
+    // every batch of the copied database has its file by this time.
+    final journal = _journalFiles(home);
 
     final batches = <Map<String, Object?>>[];
+    final skippedBatches = <String>[];
     final batchDirectory = Directory('${partial.path}${_s}batches');
     await batchDirectory.create();
     for (final file in journal) {
       final fileName = _baseName(file.path);
       final bytes = await file.readAsBytes();
       if (!_isBatchRecord(fileName, bytes)) {
+        skippedBatches.add(fileName);
         problems.add('batches/$fileName is not a readable batch record.');
         continue;
       }
-      await File('${batchDirectory.path}$_s$fileName').writeAsBytes(bytes);
+      await File('${batchDirectory.path}$_s$fileName')
+          .writeAsBytes(bytes, flush: true);
       batches.add({
         'name': fileName,
         'sha256': sha256.convert(bytes).toString(),
@@ -168,8 +153,11 @@ class FileLedgerBackup implements LedgerBackup {
         continue;
       }
       final destination = File('$root$_s$relative');
+      // Every snapshot shares this file, so a damaged copy is replaced: the
+      // hash is checked, not only the size.
       if (!destination.existsSync() ||
-          await destination.length() != a.sizeBytes) {
+          await destination.length() != a.sizeBytes ||
+          await _sha256(destination) != a.sha256) {
         final source = File('${records.directory}$_s$relative');
         final bytes = source.existsSync() ? await source.readAsBytes() : null;
         if (bytes == null || sha256.convert(bytes).toString() != a.sha256) {
@@ -199,6 +187,7 @@ class FileLedgerBackup implements LedgerBackup {
         'batches': batches,
         'attachments': attachments,
         'missingAttachments': missing,
+        'skippedBatches': skippedBatches,
       }),
       flush: true,
     );
@@ -220,6 +209,70 @@ class FileLedgerBackup implements LedgerBackup {
       );
     }
     return {...result, 'removedSnapshots': await _rotate(snapshots)};
+  }
+
+  /// Copies the store with `VACUUM INTO` into a private file first, so
+  /// writers are not held up by a slow backup folder, then into [target].
+  Future<(Map<String, Object?>, DatabaseSummary)> _copyDatabase(
+    RecordsLocation records,
+    File database,
+    File target,
+  ) async {
+    // The copy is in the home folder, so the lock is too: runs with other
+    // backup folders share it.
+    final lock = await _lock(records.directory, '.backup.lock');
+    try {
+      // A killed run leaves a full copy of the database behind.
+      await _removeLeftovers(Directory(records.directory), '.backup-');
+      final private = await Directory(records.directory).createTemp('.backup-');
+      try {
+        final copy = File('${private.path}$_s$_databaseName');
+        final DatabaseSummary summary;
+        try {
+          _snapshotDatabase(database.path, copy.path);
+          summary = inspectDatabase(copy.path);
+        } on RecordStoreException catch (e) {
+          if (e.code == RecordStoreErrors.storeBusy ||
+              e.code == RecordStoreErrors.schemaTooNew) {
+            rethrow;
+          }
+          throw LedgerException('backup_source_damaged', e.message);
+        }
+        // Hashed before it is copied, so a bad copy does not get a matching
+        // hash.
+        final hash = await _sha256(copy);
+        await _writeAtomically(target, await copy.readAsBytes());
+        if (await _sha256(target) != hash) {
+          throw LedgerException(
+            'backup_write_failed',
+            'The copy of the database in the backup folder is damaged.',
+          );
+        }
+        return (
+          <String, Object?>{
+            'sha256': hash,
+            'schemaVersion': summary.schemaVersion,
+            'rowCounts': summary.rowCounts,
+          },
+          summary,
+        );
+      } finally {
+        await private.delete(recursive: true);
+      }
+    } finally {
+      await lock.close();
+    }
+  }
+
+  static Future<void> _removeLeftovers(
+    Directory directory,
+    String prefix,
+  ) async {
+    for (final entity in directory.listSync(followLinks: false)) {
+      if (entity is Directory && _baseName(entity.path).startsWith(prefix)) {
+        await entity.delete(recursive: true);
+      }
+    }
   }
 
   /// Deletes the finished snapshots the rotation does not keep. Attachment
@@ -283,14 +336,22 @@ class FileLedgerBackup implements LedgerBackup {
       'database': plan.rowCounts,
       'batches': plan.batches.length,
       'attachments': plan.attachments.length,
-      if (plan.missing.isNotEmpty)
+      if (plan.missing.isNotEmpty || plan.skippedBatches.isNotEmpty)
         'warnings': [
-          {
-            'code': 'attachments_missing',
-            'message':
-                'The backup was made without these attachments: '
-                '${plan.missing.join(', ')}',
-          },
+          if (plan.missing.isNotEmpty)
+            {
+              'code': 'attachments_missing',
+              'message':
+                  'The backup does not hold these attachments: '
+                  '${plan.missing.join(', ')}',
+            },
+          if (plan.skippedBatches.isNotEmpty)
+            {
+              'code': 'batches_missing',
+              'message':
+                  'The backup was made without these batch records: '
+                  '${plan.skippedBatches.join(', ')}',
+            },
         ],
     };
     if (!dryRun) await _write(plan, destination);
@@ -332,6 +393,7 @@ class FileLedgerBackup implements LedgerBackup {
 
     try {
       final plan = _RestorePlan(manifest['createdAt']! as String);
+      var listedByDatabase = const <StoredAttachment>[];
       final database = manifest['database'] as Map<String, Object?>?;
       if (database != null) {
         final file = File('$snapshot$_s$_databaseName');
@@ -350,6 +412,7 @@ class FileLedgerBackup implements LedgerBackup {
             expected.entries.any((e) => summary.rowCounts[e.key] != e.value)) {
           throw damaged('the row counts differ from the manifest.');
         }
+        listedByDatabase = summary.attachments;
         plan.database = file;
         plan.rowCounts = summary.rowCounts;
       }
@@ -376,8 +439,16 @@ class FileLedgerBackup implements LedgerBackup {
         }
         plan.attachments.add((file: file, relative: relative));
       }
-      plan.missing.addAll(
-        (manifest['missingAttachments']! as List<Object?>).cast<String>(),
+      // Whatever the database lists and the backup does not hold is missing,
+      // whether the manifest says so or not.
+      final held = {for (final a in plan.attachments) _baseName(a.relative)};
+      plan.missing.addAll({
+        ...(manifest['missingAttachments']! as List<Object?>).cast<String>(),
+        for (final a in listedByDatabase)
+          if (!held.any((name) => name.startsWith('${a.sha256}.'))) a.sha256,
+      });
+      plan.skippedBatches.addAll(
+        (manifest['skippedBatches']! as List<Object?>).cast<String>(),
       );
       return plan;
     } on TypeError {
@@ -428,8 +499,10 @@ class FileLedgerBackup implements LedgerBackup {
 
   // ---------------------------------------------------------------- helpers
 
-  void _checkTarget(String root) {
-    final source = _absolute(home);
+  void _checkTarget(String folder) {
+    // Compared with links resolved, so a junction cannot lead around a check.
+    final root = _resolveLinks(folder);
+    final source = _resolveLinks(_absolute(home));
     if (_isInside(root, source) || _isInside(source, root)) {
       throw LedgerException(
         'invalid_backup_target',
@@ -443,10 +516,11 @@ class FileLedgerBackup implements LedgerBackup {
         'OneDriveCommercial',
       ])
         if (environment[key] case final value? when value.isNotEmpty)
-          _absolute(value),
+          _resolveLinks(_absolute(value)),
     ];
     if (synced.any((folder) => _isInside(root, folder)) ||
-        root.split(_s).any(_cloudFolder.hasMatch)) {
+        // The given names too: a link named like a cloud folder counts.
+        [...folder.split(_s), ...root.split(_s)].any(_cloudFolder.hasMatch)) {
       throw LedgerException(
         'unencrypted_cloud_target',
         'The backup is not encrypted, so it must not go to a cloud-synced '
@@ -476,16 +550,13 @@ class FileLedgerBackup implements LedgerBackup {
   }
 
   /// Held for one run; the operating system frees it if the process dies.
-  static Future<RandomAccessFile> _lock(String root) async {
-    final file = await File('$root$_s.lock').open(mode: FileMode.write);
+  static Future<RandomAccessFile> _lock(String folder, String name) async {
+    final file = await File('$folder$_s$name').open(mode: FileMode.write);
     try {
       return await file.lock(FileLock.exclusive);
     } on FileSystemException {
       await file.close();
-      throw LedgerException(
-        'backup_busy',
-        'Another backup is writing to $root.',
-      );
+      throw LedgerException('backup_busy', 'Another backup is using $folder.');
     }
   }
 
@@ -556,6 +627,23 @@ class FileLedgerBackup implements LedgerBackup {
         : normalized;
   }
 
+  /// [path] with the links of its nearest existing folder resolved.
+  static String _resolveLinks(String path) {
+    var existing = Directory(path);
+    while (!existing.existsSync() && existing.parent.path != existing.path) {
+      existing = existing.parent;
+    }
+    try {
+      final resolved = _absolute(existing.resolveSymbolicLinksSync());
+      final rest = path.substring(existing.path.length);
+      if (rest.isEmpty) return resolved;
+      return _absolute('$resolved$_s$rest');
+    } on FileSystemException {
+      // Some virtual drives cannot resolve; the path is then taken as given.
+      return path;
+    }
+  }
+
   static bool _isInside(String path, String folder) {
     // Windows paths ignore case.
     final a = Platform.isWindows ? path.toLowerCase() : path;
@@ -582,4 +670,5 @@ class _RestorePlan {
   final batches = <File>[];
   final attachments = <({File file, String relative})>[];
   final missing = <String>[];
+  final skippedBatches = <String>[];
 }

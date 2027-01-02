@@ -499,8 +499,10 @@ repository folder and are not covered either.
 **The backup is not encrypted.** It holds receipts and spending data, so keep it on a local or
 external disk, or on a drive that encrypts on this PC before it syncs (for example a Cryptomator
 vault). `run` refuses folders it recognises as cloud-synced (`unencrypted_cloud_target`):
-OneDrive, Dropbox, Google Drive (`My Drive`) and iCloud Drive. It cannot recognise every synced
-folder, so check the one you choose.
+OneDrive, Dropbox (also `Dropbox (Personal)`), Google Drive (`My Drive`) and iCloud Drive, also
+through a junction or symbolic link. The check is a guard, not a guarantee: it does not find
+other clients, renamed folders or ordinary folders a client is set to back up, so check the one
+you choose.
 
 **Backup folder:**
 
@@ -513,7 +515,8 @@ attachments\<2 hex>\<sha256>.<ext>    shared by all snapshots, never removed
 Use a folder of its own (not the server's backup folder). `run` keeps the newest snapshot of
 each of the last 14 days, 8 weeks and 12 months (UTC) and removes the others. If a file is
 missing or unreadable, the snapshot is still written, but the command fails with
-`backup_incomplete`, lists the `problems` and removes no old snapshot.
+`backup_incomplete`, lists the `problems` and removes no old snapshot. Restoring such a snapshot
+warns with `attachments_missing` or `batches_missing`.
 
 #### Scheduled task (owner)
 
@@ -556,6 +559,10 @@ anything is written, the command checks the database (hash, `integrity_check`, r
 the hash of every batch record and attachment; a failed check is `backup_damaged`. It never
 overwrites: `--into` must hold no record store and no batch records
 (`restore_target_not_empty`). A login already there stays.
+
+If a restore is interrupted, remove what it wrote (`records` and `batches` in `--into`) before
+you repeat it. The newest snapshot is chosen by its name, which comes from the PC clock: after a
+wrong clock, name the snapshot folder you want in `--from`.
 
 Check the backup from time to time (writes nothing):
 
