@@ -90,6 +90,8 @@ Decided in [ADR-0021](decisions/0021-backend-and-sync.md):
   Setup, off switch, forwarded headers and the runbook: [server-exposure.md](server-exposure.md).
   Every data endpoint requires an OAuth token from the server's own
   authorization server (pre-registered clients, Google sign-in, allowlist of two users).
+- `/mcp` is the MCP endpoint for Claude, for the owner only. So far it only reports its status;
+  the plan for the ledger tools is [ADR-0029](decisions/0029-remote-mcp-connector.md) (Proposed).
 - SQLite through EF Core, attachments in a content-addressed folder, secrets encrypted with
   ASP.NET Core Data Protection (key ring protected with a certificate the owner also keeps as an
   export), nightly backups (`VACUUM INTO` snapshots, optionally encrypted to an owner-held key,

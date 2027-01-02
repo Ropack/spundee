@@ -22,7 +22,10 @@ public sealed class OAuthServerInfo
     /// </summary>
     public const string OwnerPolicy = "SpundeeOwner";
 
-    /// <summary>Authorization policy of <c>/mcp</c> (TREK-71): a token whose audience is <see cref="McpResource"/>.</summary>
+    /// <summary>
+    /// Authorization policy of <c>/mcp</c> (TREK-71): a token whose audience is
+    /// <see cref="McpResource"/>, and the user is the owner. The other allow-listed account gets 403.
+    /// </summary>
     public const string McpPolicy = "SpundeeMcp";
 
     /// <summary>Path of the MCP endpoint; its protected resource metadata (RFC 9728) is published.</summary>
@@ -36,6 +39,7 @@ public sealed class OAuthServerInfo
         Issuer = issuer;
         ApiResource = new Uri(issuer, ApiPath).AbsoluteUri;
         McpResource = new Uri(issuer, McpPath).AbsoluteUri;
+        McpResourceMetadata = new Uri(issuer, AuthorizationEndpoints.McpResourceMetadataPath).AbsoluteUri;
     }
 
     /// <summary>The issuer, an origin with a trailing slash (<c>https://host/</c>).</summary>
@@ -46,6 +50,9 @@ public sealed class OAuthServerInfo
 
     /// <summary>Resource indicator and audience of the MCP endpoint (<c>https://host/mcp</c>).</summary>
     public string McpResource { get; }
+
+    /// <summary>URL of the protected resource metadata of <c>/mcp</c> (RFC 9728).</summary>
+    public string McpResourceMetadata { get; }
 
     /// <summary>The resource of a scope, or null for a scope that is not a resource.</summary>
     public string? ResourceOfScope(string scope) => scope switch

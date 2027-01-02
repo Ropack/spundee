@@ -4,9 +4,10 @@ ASP.NET Core server (C#, .NET 10 LTS) decided in
 [ADR-0021](../docs/decisions/0021-backend-and-sync.md). It runs on the owner's Windows PC as a
 Windows service and can later run as a Linux container. So far: the skeleton (TREK-107), the
 secret store (TREK-109), the tunnel hardening (TREK-108), backups (TREK-110), sign-in
-(TREK-26, see *Sign-in*), the Trading 212 import (TREK-112, see *Trading 212*) and the web
-frontend's hosting and sign-in (TREK-106, see *Web frontend*). One data endpoint so far:
-`GET /api/invest/trades` (TREK-122, see *Trading 212*).
+(TREK-26, see *Sign-in*), the Trading 212 import (TREK-112, see *Trading 212*), the web
+frontend's hosting and sign-in (TREK-106, see *Web frontend*) and the MCP endpoint for Claude
+(TREK-71, see *MCP endpoint*). One data endpoint so far: `GET /api/invest/trades` (TREK-122, see
+*Trading 212*).
 Publishing on the internet (Tailscale Funnel,
 Cloudflare Tunnel fallback), the off switch, patching and redeploying:
 [docs/server-exposure.md](../docs/server-exposure.md).
@@ -31,6 +32,7 @@ server/
     Auth/                      OpenIddict OAuth server, Google sign-in, allow-list, clients
     Backups/                   nightly snapshot job, encryption, rotation, restore and the backup command
     Investments/               Trading 212 import: read-only client, sync job, CLI store migration
+    Mcp/                       MCP endpoint /mcp and its tools
     Exposure/                  forwarded headers, HSTS and security headers, rate limits, request log
     Web/                       web frontend: cookie session, /bff endpoints, serving the build
     Features/<Feature>/        minimal API endpoints grouped by feature (Health, Account, Investments)
@@ -214,9 +216,8 @@ below is that name, for example `pc.tailnet.ts.net`.
    repository. The owner setting decides who sees the investment data. Removing a subject ends that account's access at its next token refresh (an
    access token already issued still works for up to 15 minutes).
 
-5. **claude.ai connector** (when `/mcp` exists, TREK-71): in claude.ai, add a custom connector
-   with the URL `https://<public name>/mcp` and, in its advanced settings, the OAuth client id
-   `claude-ai` without a client secret.
+5. **claude.ai connector**: wait for TREK-125, which gives the client `claude-ai` a secret
+   (ADR-0029). `/mcp` has no ledger tools before that either, see *MCP endpoint*.
 
 In Development (`dotnet run`) the issuer is `http://localhost:5080`. Set the Google client id as
 an environment variable (`Spundee__Auth__GoogleClientId`) and the secret with
@@ -233,6 +234,26 @@ With the real Google, after the owner setup:
    `access_denied`, and the event log shows its subject.
 3. `https://<public name>/.well-known/oauth-protected-resource/mcp` names
    `https://<public name>/mcp` as `resource` and `https://<public name>/` as authorization server.
+
+## MCP endpoint
+
+`/mcp` is for the owner's Claude chats ([ADR-0029](../docs/decisions/0029-remote-mcp-connector.md),
+Proposed). It speaks Streamable HTTP without sessions: POST only, other methods answer 405.
+
+- **Owner only.** It needs a token for `<issuer>/mcp` of the account in
+  `Spundee:Auth:OwnerGoogleSubject`. The other allow-listed account gets `access_denied` at the
+  sign-in. With no owner set nobody gets in.
+- A 401 names the protected resource metadata and the scope `mcp` in `WWW-Authenticate`, which is
+  how Claude finds the sign-in.
+- A request with an `Origin` other than the issuer gets 403. Claude sends none.
+
+| Tool | What |
+|---|---|
+| `connection_status` | The owner's display name, and that the ledger is not available yet |
+
+Tools for reading (TREK-126) and writing (TREK-127) transactions follow. The server refuses to
+start with any other tool while a public client may use `/mcp`; TREK-125 makes `claude-ai`
+confidential first.
 
 ## Web frontend
 

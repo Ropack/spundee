@@ -15,6 +15,7 @@ using Spundee.Server.Features.Health;
 using Spundee.Server.Features.Investments;
 using Spundee.Server.Investments;
 using Spundee.Server.Jobs;
+using Spundee.Server.Mcp;
 using Spundee.Server.Secrets;
 using Spundee.Server.Web;
 
@@ -70,6 +71,7 @@ public static class ServerSetup
 
         services.AddSpundeeExposure(builder.Configuration);
         services.AddHealthFeature();
+        services.AddSpundeeMcp();
         // Numbers are JSON numbers only, so the OpenAPI document and the generated clients type
         // them as numbers, not as "number or text".
         services.ConfigureHttpJsonOptions(options => options.SerializerOptions.NumberHandling = JsonNumberHandling.Strict);
@@ -123,6 +125,7 @@ public static class ServerSetup
         app.MapAccountEndpoints();
         app.MapTradeEndpoints();
         app.MapBffEndpoints();
+        app.MapSpundeeMcp();
         app.MapFrontend();
 
         return app;

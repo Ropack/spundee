@@ -41,6 +41,8 @@ public sealed class AuthTests
                 ["authorization_code", "refresh_token"],
                 Strings(document.GetProperty("grant_types_supported")).Order());
             Assert.Contains("none", Strings(document.GetProperty("token_endpoint_auth_methods_supported")));
+            // Claude asks for a refresh token only when this is listed.
+            Assert.Contains("offline_access", Strings(document.GetProperty("scopes_supported")));
             // No dynamic client registration (ADR-0021).
             Assert.False(document.TryGetProperty("registration_endpoint", out _));
         }
@@ -57,7 +59,7 @@ public sealed class AuthTests
 
         Assert.Equal(McpResource, metadata.GetProperty("resource").GetString());
         Assert.Equal([issuer], Strings(metadata.GetProperty("authorization_servers")));
-        Assert.Contains("mcp", Strings(metadata.GetProperty("scopes_supported")));
+        Assert.Equal(["mcp"], Strings(metadata.GetProperty("scopes_supported")));
         Assert.Equal(["header"], Strings(metadata.GetProperty("bearer_methods_supported")));
     }
 

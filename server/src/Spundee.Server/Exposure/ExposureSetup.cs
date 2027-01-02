@@ -44,7 +44,7 @@ public static class ExposureSetup
     private const string PermissionsPolicy =
         "camera=(), display-capture=(), geolocation=(), microphone=(), payment=(), usb=()";
 
-    private static readonly PathString[] PrivatePaths = [OAuthServerInfo.ApiPath, "/bff"];
+    private static readonly PathString[] PrivatePaths = [OAuthServerInfo.ApiPath, OAuthServerInfo.McpPath, "/bff"];
 
     public static IServiceCollection AddSpundeeExposure(this IServiceCollection services, IConfiguration configuration)
     {
