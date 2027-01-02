@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Runtime.Versioning;
+using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging.EventLog;
@@ -11,6 +12,7 @@ using Spundee.Server.Data;
 using Spundee.Server.Exposure;
 using Spundee.Server.Features.Account;
 using Spundee.Server.Features.Health;
+using Spundee.Server.Features.Investments;
 using Spundee.Server.Investments;
 using Spundee.Server.Jobs;
 using Spundee.Server.Secrets;
@@ -68,6 +70,9 @@ public static class ServerSetup
 
         services.AddSpundeeExposure(builder.Configuration);
         services.AddHealthFeature();
+        // Numbers are JSON numbers only, so the OpenAPI document and the generated clients type
+        // them as numbers, not as "number or text".
+        services.ConfigureHttpJsonOptions(options => options.SerializerOptions.NumberHandling = JsonNumberHandling.Strict);
         services.AddOpenApi(options => options.AddDocumentTransformer((document, _, _) =>
         {
             document.Info.Title = "Spundee server";
@@ -116,6 +121,7 @@ public static class ServerSetup
         app.UseSpundeeClientRateLimiting();
         app.MapHealthEndpoints();
         app.MapAccountEndpoints();
+        app.MapTradeEndpoints();
         app.MapBffEndpoints();
         app.MapFrontend();
 
