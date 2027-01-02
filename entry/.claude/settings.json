@@ -46,6 +46,8 @@
       "PowerShell(..\\tool\\ledger.cmd source add:*)",
       "PowerShell(..\\tool\\ledger.cmd source update:*)",
       "PowerShell(..\\tool\\ledger.cmd source retire:*)",
+      "PowerShell(..\\tool\\ledger.cmd backup run:*)",
+      "PowerShell(..\\tool\\ledger.cmd backup restore:*)",
       "Bash(../tool/ledger.cmd confirm-account:*)",
       "Bash(../tool/ledger.cmd delete:*)",
       "Bash(../tool/ledger.cmd undo-batch:*)",
@@ -56,7 +58,9 @@
       "Bash(../tool/ledger.cmd record repair:*)",
       "Bash(../tool/ledger.cmd source add:*)",
       "Bash(../tool/ledger.cmd source update:*)",
-      "Bash(../tool/ledger.cmd source retire:*)"
+      "Bash(../tool/ledger.cmd source retire:*)",
+      "Bash(../tool/ledger.cmd backup run:*)",
+      "Bash(../tool/ledger.cmd backup restore:*)"
     ],
     "deny": [
       "PowerShell(..\\tool\\ledger.cmd login:*)",

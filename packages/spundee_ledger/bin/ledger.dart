@@ -34,6 +34,7 @@ Future<void> main(List<String> arguments) async {
         recordStore ??= SqliteRecordStore.open(records.databasePath),
     recordsLocation: records.databasePath,
     attachments: DirectoryAttachmentFiles(records),
+    backup: FileLedgerBackup(home: home, environment: Platform.environment),
   );
   try {
     exitCode = await cli.run(arguments);

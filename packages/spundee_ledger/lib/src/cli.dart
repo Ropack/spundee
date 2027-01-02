@@ -11,6 +11,7 @@ import 'package:args/args.dart';
 import 'package:http/http.dart' as http;
 import 'package:spundee_records/spundee_records.dart';
 
+import 'backup.dart';
 import 'batch_journal.dart';
 import 'confirmed_account.dart';
 import 'ledger.dart';
@@ -79,6 +80,7 @@ class LedgerCli {
     required this.openRecords,
     required this.recordsLocation,
     required this.attachments,
+    this.backup,
     DateTime Function()? clock,
     Random? random,
   }) : _clock = clock ?? DateTime.now,
@@ -105,6 +107,10 @@ class LedgerCli {
 
   /// The attachment folder of the record store (receipt photos).
   final AttachmentFiles attachments;
+
+  /// Backup and restore of the local state; `null` where there are no files
+  /// to back up (tests).
+  final LedgerBackup? backup;
 
   final DateTime Function() _clock;
   final Random _random;
@@ -133,6 +139,7 @@ class LedgerCli {
         'delete' => _delete(args),
         'undo-batch' => _undoBatch(args),
         'batches' => _batches(args),
+        'backup' => _backup(args),
         'record' => _RecordCommands(
           openRecords(),
           recordsLocation,
@@ -188,6 +195,49 @@ class LedgerCli {
   }
 
   // ---------------------------------------------------------------- commands
+
+  Future<Map<String, Object?>> _backup(List<String> args) async {
+    final backup = this.backup;
+    if (backup == null) {
+      throw _UsageException('Backup is not available here.');
+    }
+    final action = args.isEmpty ? null : args.removeAt(0);
+    switch (action) {
+      case 'run':
+        final r = (ArgParser()..addOption('to')).parse(args);
+        _noRest(r);
+        final to = r.option('to');
+        if (to == null || to.trim().isEmpty) {
+          throw _UsageException('backup run needs --to <folder>.');
+        }
+        return backup.run(to);
+      case 'restore':
+        final r =
+            (ArgParser()
+                  ..addOption('from')
+                  ..addOption('into')
+                  ..addFlag('dry-run', negatable: false))
+                .parse(args);
+        _noRest(r);
+        final from = r.option('from');
+        final into = r.option('into');
+        if (from == null ||
+            from.trim().isEmpty ||
+            into == null ||
+            into.trim().isEmpty) {
+          throw _UsageException(
+            'backup restore needs --from <backup folder> and --into <folder>.',
+          );
+        }
+        return backup.restore(
+          from: from,
+          into: into,
+          dryRun: r.flag('dry-run'),
+        );
+      default:
+        throw _UsageException('Use "backup run" or "backup restore".');
+    }
+  }
 
   Future<Map<String, Object?>> _login(List<String> args) async {
     final r =
@@ -1462,5 +1512,10 @@ ledger <command> [options] [--pretty]
   source retire --source S [--dry-run]
                                     for source commands W is a Spendee
                                     wallet id (see wallets)
+  backup run --to DIR               back up the record store, attachments
+                                    and batch journal (never the login)
+  backup restore --from DIR --into HOME [--dry-run]
+                                    check a backup and restore it into a
+                                    folder without records
 Dates are YYYY-MM-DD in Europe/Prague. W is a wallet id or name.
 S is a payment source id or nickname.''';

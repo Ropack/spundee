@@ -123,7 +123,7 @@ local writes with their own dry run, preview and yes.
 | `allow` | `whoami`, `wallets`, `categories`, `labels`, `list`, `batches`, `record list`, `record show`, `source list` | Read-only; no prompt. |
 | `allow` | `create` | Ordinary entries are written without a prompt. The CLI refuses an account that is not confirmed (ADR-0026). |
 | `ask` | `confirm-account` | The owner confirms an account once; stored in `%APPDATA%\spundee\confirmed-account.json`. |
-| `ask` | `delete`, `undo-batch`; the local writes `record attach`, `record detach`, `record update`, `record delete`, `record repair`, `source add`, `source update`, `source retire` | The tool-permission prompt is a second safeguard after the chat yes. |
+| `ask` | `delete`, `undo-batch`; the local writes `record attach`, `record detach`, `record update`, `record delete`, `record repair`, `source add`, `source update`, `source retire`; `backup run`, `backup restore` | The tool-permission prompt is a second safeguard after the chat yes. |
 | `deny` | `login`, `logout` | Only the owner logs in, in their own terminal. |
 
 The `ask` rules are explicit on purpose. Without them, these commands would also prompt (it is not

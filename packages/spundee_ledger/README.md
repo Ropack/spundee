@@ -77,6 +77,8 @@ given by **id or by name** (case-insensitive, must be unique; only active catego
 | `source add --nickname N --kind K [options] [--dry-run]` | `source: Source`, `previousDefault` when the wallet default moved |
 | `source update --source S [changes] [--dry-run]` | `before: Source`, `source: Source`, `previousDefault` when the wallet default moved |
 | `source retire --source S [--dry-run]` | `source: Source` |
+| `backup run --to DIR` | `snapshot`, `database` (row counts), `batches`, `attachments: {total, copied}`, `removedSnapshots`, see [Backup](#backup) |
+| `backup restore --from DIR --into HOME [--dry-run]` | `snapshot`, `into`, `createdAt`, `database`, `batches`, `attachments`, `warnings` |
 
 **Transaction** (output):
 
@@ -475,6 +477,122 @@ contains file contents.
 its `id` or `sha256` (as `record show` lists them); otherwise `attachment_not_linked`. The stored
 file stays: other records may share it, and backups keep it.
 
+### Backup
+
+`backup run` and `backup restore` back up the local state
+([ADR-0030](../../docs/decisions/0030-local-ledger-backup.md)). They work offline and need no
+login.
+
+**What is copied**, and nothing else:
+
+| Data | How |
+|---|---|
+| `records\entries.db` | A `VACUUM INTO` snapshot, consistent while the store is in use. |
+| `records\attachments\` | The files the snapshot lists; each is copied once. |
+| `batches\*.json` | Every readable batch record, in each snapshot. |
+
+**Never copied:** the stored login (`spendee-auth.json`), `confirmed-account.json`, the Trading
+212 data and key under `invest\`, and any other file. After a restore on a new PC the owner logs
+in and confirms the account again. `entry\preferences.md` and `entry\CLAUDE.local.md` live in the
+repository folder and are not covered either.
+
+**The backup is not encrypted.** It holds receipts and spending data, so keep it on a local or
+external disk, or on a drive that encrypts on this PC before it syncs (for example a Cryptomator
+vault). `run` refuses folders it recognises as cloud-synced (`unencrypted_cloud_target`):
+OneDrive, Dropbox (also `Dropbox (Personal)`), Google Drive (`My Drive`) and iCloud Drive, also
+through a junction or symbolic link. The check is a guard, not a guarantee: it does not find
+other clients, renamed folders or ordinary folders a client is set to back up, so check the one
+you choose.
+
+**Backup folder:**
+
+```text
+spundee-ledger-backup.json            marks the folder
+snapshots\<yyyyMMddTHHmmssZ>\         manifest.json (hashes, row counts), entries.db, batches\
+attachments\<2 hex>\<sha256>.<ext>    shared by all snapshots, never removed
+```
+
+Use a folder of its own (not the server's backup folder). `run` keeps the newest snapshot of
+each of the last 14 days, 8 weeks and 12 months (UTC) and removes the others. If a file is
+missing or unreadable, the snapshot is still written, but the command fails with
+`backup_incomplete`, lists the `problems` and removes no old snapshot. Restoring such a snapshot
+warns with `attachments_missing` or `batches_missing`.
+
+#### Scheduled task (owner)
+
+Choose the folder, then run this once in PowerShell (no administrator rights needed). It uses
+the main checkout's wrapper, so the task follows `git pull`.
+
+```powershell
+$repo = 'C:\dev\spundee'              # your main checkout
+$backup = 'E:\SpundeeLedgerBackup'    # your backup folder, no trailing backslash
+$log = "$env:APPDATA\spundee\backup-last.log"
+$action = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument "/c `"`"$repo\tool\ledger.cmd`" backup run --to `"$backup`" > `"$log`" 2>&1`""
+$trigger = New-ScheduledTaskTrigger -Daily -At 12:00
+$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 30)
+Register-ScheduledTask -TaskName 'Spundee ledger backup' -Action $action -Trigger $trigger -Settings $settings
+```
+
+The task runs while you are signed in; a run missed while the PC was off starts later. After a
+`git pull` the wrapper rebuilds the CLI first, which needs `dart` on `PATH`. Try it once and
+check the result (`0` is success; the log holds the command's JSON line):
+
+```powershell
+Start-ScheduledTask -TaskName 'Spundee ledger backup'
+```
+
+```powershell
+Get-ScheduledTaskInfo -TaskName 'Spundee ledger backup' | Select-Object LastRunTime, LastTaskResult
+```
+
+```powershell
+Get-Content "$env:APPDATA\spundee\backup-last.log"
+```
+
+Nothing tells you when a run fails, so look at these from time to time. Remove the task with
+`Unregister-ScheduledTask -TaskName 'Spundee ledger backup'`.
+
+#### Restore
+
+`--from` is the backup folder (its newest snapshot) or one folder under `snapshots\`. Before
+anything is written, the command checks the database (hash, `integrity_check`, row counts) and
+the hash of every batch record and attachment; a failed check is `backup_damaged`. It never
+overwrites: `--into` must hold no record store and no batch records
+(`restore_target_not_empty`). A login already there stays.
+
+If a restore is interrupted, remove what it wrote (`records` and `batches` in `--into`) before
+you repeat it. The newest snapshot is chosen by its name, which comes from the PC clock: after a
+wrong clock, name the snapshot folder you want in `--from`.
+
+Check the backup from time to time (writes nothing):
+
+```powershell
+C:\dev\spundee\tool\ledger.cmd backup restore --from E:\SpundeeLedgerBackup --into $env:TEMP\spundee-restore-check --dry-run
+```
+
+To restore after a loss:
+
+1. Close entry sessions.
+2. Move what is left of the old data aside (skip what does not exist):
+
+   ```powershell
+   Rename-Item "$env:APPDATA\spundee\records" records.old
+   ```
+
+   ```powershell
+   Rename-Item "$env:APPDATA\spundee\batches" batches.old
+   ```
+
+3. Restore:
+
+   ```powershell
+   C:\dev\spundee\tool\ledger.cmd backup restore --from E:\SpundeeLedgerBackup --into $env:APPDATA\spundee
+   ```
+
+4. Check with `record list --from D --to D` and `batches`. Entries made after the snapshot are
+   still in Spendee; their records and batches are not in the backup.
+5. Delete `records.old` and `batches.old` once you are satisfied.
+
 ### Delete safety
 
 `delete` and `undo-batch` delete only regular transactions and transfers between two wallets
@@ -504,6 +622,11 @@ always deleted together (see [Transfers](#transfers)).
 `create` adds `record_write_failed` (store failure before the Spendee write; nothing written)
 and `invalid_settlement_source`; the warning code `record_update_failed` (in `warnings`) marks a
 store failure after a successful Spendee change.
+
+Backup commands add: `nothing_to_back_up`, `invalid_backup_target`, `unencrypted_cloud_target`,
+`backup_busy` (another run), `backup_source_damaged` (the record store fails its check; no
+snapshot is written), `backup_incomplete`, `backup_write_failed`, `no_backup_found`,
+`backup_damaged`, `restore_target_not_empty`, `restore_failed` and `store_busy`.
 
 Record commands add: `unknown_record`, `ambiguous_record`, `record_deleted`,
 `unknown_payment_source`, `ambiguous_payment_source`, `payment_source_inactive`,
