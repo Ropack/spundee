@@ -179,10 +179,9 @@ ledger. The redirect URI is the right one, so checking it does not help, and PKC
 - **Spendee is the truth for transactions**, so read tools do not need the move of the store.
 - **The server database is the only store for the journal, records, payment sources and
   attachments** once TREK-92 has moved them. From then on the CLI uses it over HTTP, and each side
-  can undo the other's batches. The CLI registers a batch there as pending **before** it writes to
-  Spendee, and the server does not accept it while another batch is open, unless the owner agrees.
-  So two writers on two machines cannot pass the duplicate check side by side. **The write tools are
-  not registered before that move is recorded in the database.**
+  can undo the other's batches. **The CLI registers a batch there before it writes to Spendee**, see
+  *One write at a time*. **The write tools are not registered before that move is recorded in the
+  database.**
 - **Receipt photos**: Claude reads the photo and sends the values. The photo itself is not stored,
   and the report says so, until TREK-92 adds an upload page that the owner opens from a link.
 
@@ -197,8 +196,8 @@ The server itself enforces, in `create`:
 - **Account.** It writes only to the one Spendee account the owner confirmed with a local command on
   the PC (ADR-0026). The command shows the account behind the stored token, asks for the mode
   (`test` or `real`) and has the owner type the account's e-mail address. It refuses redirected
-  input, like `secrets set`, so a script or a piped command cannot answer it. The server compares user id
-  and e-mail address before every write; another token or account needs a new confirmation. Every
+  input, like `secrets set`, so a script or a piped command cannot answer it. The server compares user
+  id and e-mail address before every write; another token or account needs a new confirmation. Every
   form and report starts with the mode and the account. This replaces the local file of ADR-0012.
   Its `Real account` line has no counterpart: it held back the real account until TREK-38, and here
   no chat can reach the confirmation. No tool and no answer in a chat can confirm or change it.
@@ -220,14 +219,26 @@ covers all of this:
 3. Write to Spendee, then mark the entry as committed or failed.
 
 Waiting for the owner's answer does not hold the turn. A call that waits too long for its turn
-writes nothing and says so. A pending entry, also one the CLI registered, **counts as an unknown
-outcome** and towards the 50 items. The server first looks for its ids in Spendee: if all are there,
-the entry becomes committed. Otherwise the next `create` asks, and the owner's answer closes the old
-entry as failed.
+writes nothing and says so. A pending entry **counts as an unknown outcome** and towards
+the 50 items. The server first looks for its ids in Spendee. A batch is one atomic commit, so **any id
+found means committed**. If none is found, the next `create` asks, and the owner's answer closes the
+old entry as failed. That is not final: if the write is reported or found later, the entry becomes
+committed, and the batch can be undone.
 
 A cancelled call stops only before step 2. After it the write runs to its end without regard to the
 connection, and the journal records the outcome. A repeated call after a lost answer waits for its
 turn, then finds the first write in the journal, and asks.
+
+**The CLI takes part by registering.** Its `list` may be minutes old when it writes, so the server
+checks at registration, in a turn of its own:
+
+- It compares the batch with the journal (the same signed amount within two days) and looks for open
+  batches. If it finds any, it refuses and names them. The CLI registers again only with the owner's
+  yes to exactly those; a new match is refused again.
+- A registration is valid for two minutes or until the CLI reports the outcome. Until then the
+  server refuses every other write and registration, and nobody can close the entry.
+- After the two minutes the CLI must not start the write. It reports the batch as not written and
+  registers again. It reports every outcome, also a late one.
 
 **How the server asks.** It writes nothing, stores the exact entry as a draft and returns an
 elicitation form with the account, the reasons and the items. Only an accepted form with the
@@ -245,11 +256,11 @@ exist.
   no draft** and asks Claude for smaller calls. It never shows "and 12 more".
 - The account, the number of items and the reasons come first. Items are numbered, because the form
   shows no line breaks.
-- Dates, amounts, currencies, wallets, categories and labels are never shortened. **Notes and payees
-  are the one exception**, because they can be long and can hold injected text: they stand in
-  quotation marks, are cut after 60 characters, and a cut one says so with its full length.
-  Control characters, line breaks and quotation marks are removed from every name and text shown,
-  so a note cannot pose as another item or as words of the server.
+- Dates, amounts, currencies, wallets, categories and labels are never shortened. Labels stand in
+  quotation marks, because a new one is free text. **Notes and payees are the one exception**,
+  because they can be long and can hold injected text: they stand in quotation marks, are cut after 60 characters, and a cut one says so with its full length.
+  Control characters, invisible format characters, line breaks and quotation marks are removed from
+  every name and text shown, so a note cannot pose as another item or as words of the server.
 
 **Undo** works for batches in the journal and always asks, with the same form and the same limit. A
 batch too large for the form is undone with the CLI.
@@ -292,6 +303,8 @@ server cannot recognise them, so it limits what they can do:
   (TREK-125); read tools (TREK-126); the store move (TREK-92); write tools with questions (TREK-127);
   project instructions and the owner's check (TREK-128).
 - Remote writing waits for TREK-92. Until then entry stays in the CLI, which does not change.
+- **After TREK-92 the CLI cannot write without the server.** If the server is off or cannot be
+  reached, the CLI writes nothing and says why. Today it needs only Spendee.
 - The Spendee write exists twice, in Dart and C#. The shared fixtures must cover every shape.
 - A large entry has to be split into calls that fit the form, about 25 items each.
 - The questions depend on Claude showing the form to a person. Anthropic does not guarantee that a
