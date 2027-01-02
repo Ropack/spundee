@@ -292,6 +292,43 @@ public sealed class BackupTests : IDisposable
     }
 
     [Fact]
+    public async Task Switching_backups_off_stops_the_job_an_earlier_start_stored()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var data = Path.Combine(root, "server");
+        var target = Path.Combine(root, "target");
+        var settings = new Dictionary<string, string>
+        {
+            ["Spundee:Backup:TargetPath"] = target,
+            ["Spundee:Backup:Schedule"] = "0/1 * * * * ?", // every second
+            ["Spundee:Backup:SkipIfNewerThan"] = "00:00:00",
+            ["Spundee:Backup:CatchUpDelay"] = "01:00:00",
+        };
+        await using (var on = new SpundeeServerFactory(dataDirectory: data, keepData: true, settings: settings))
+        {
+            using var client = on.CreateClient();
+            await WaitForAsync(() => Task.FromResult(Directory.Exists(Path.Combine(target, BackupLayout.SnapshotsFolder))), ct);
+        }
+
+        // Disposing waited for a running backup, so nothing writes into the target any more.
+        Directory.Delete(target, recursive: true);
+        settings["Spundee:Backup:Enabled"] = "false";
+        await using (var off = new SpundeeServerFactory(dataDirectory: data, keepData: true, settings: settings))
+        {
+            var started = DateTimeOffset.UtcNow;
+            using var client = off.CreateClient();
+            var scheduler = await off.Services.GetRequiredService<ISchedulerFactory>().GetScheduler(ct);
+            // The stored trigger still fires; without this the test could pass because nothing ran at all.
+            await WaitForAsync(
+                async () => (await scheduler.GetTriggersOfJob(BackupJob.Key, ct))
+                    .Any(trigger => trigger.PreviousFireTimeUtc > started),
+                ct);
+        }
+
+        Assert.False(Directory.Exists(target), "A backup ran although backups are switched off.");
+    }
+
+    [Fact]
     public async Task Commands_create_a_key_back_up_and_restore()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -347,6 +384,16 @@ public sealed class BackupTests : IDisposable
         Assert.Contains(triggers, t => t is ICronTrigger { CronExpressionString: "0 30 2 * * ?" });
         Assert.Contains(triggers, t => t.Key.Name == "backup-catch-up");
         Assert.True((await scheduler.GetMetadata(ct)).JobStorePersistent);
+    }
+
+    private static async Task WaitForAsync(Func<Task<bool>> condition, CancellationToken ct)
+    {
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(30);
+        while (!await condition())
+        {
+            Assert.True(DateTime.UtcNow < deadline, "The condition was not met within 30 seconds.");
+            await Task.Delay(100, ct);
+        }
     }
 
     private async Task<ServerPaths> NewDataAsync()
