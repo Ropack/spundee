@@ -145,6 +145,11 @@ refresh returns a new one. A redeemed refresh token still works for 30 seconds
 (`Spundee:Auth:RefreshTokenReuseLeeway`), so a client that lost the response can retry; used
 again after that, the server revokes the whole chain.
 
+A daily job (03:45, and two minutes after the server starts) deletes token and authorization
+rows that can no longer be used and were created more than one refresh token lifetime plus 14
+days ago (44 days with the defaults), and logs how many. A redeemed refresh token therefore stays
+in the database as long as it could be presented again.
+
 The token signing and encryption keys (`oauth.signing-key`, `oauth.encryption-key`) and the
 BFF's client secret (`oauth.client-secret.spundee-web`) are created by the server on its first
 start and kept in the secret store. Only the Google client secret is yours to set.
