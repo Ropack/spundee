@@ -177,6 +177,20 @@ public sealed class TradeEndpointsTests
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
 
+    [Theory]
+    [InlineData(100, HttpStatusCode.OK)]
+    [InlineData(101, HttpStatusCode.BadRequest)]
+    public async Task Search_has_a_length_limit(int length, HttpStatusCode expected)
+    {
+        await using var server = new AuthTestServer();
+        using var browser = server.CreateBrowser();
+        await SignInAsync(browser);
+
+        using var response = await WebRequestAsync(browser, $"{Path}?search={new string('a', length)}");
+
+        Assert.Equal(expected, response.StatusCode);
+    }
+
     private static List<string?> Ids(JsonElement page) =>
         [.. page.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("id").GetString())];
 

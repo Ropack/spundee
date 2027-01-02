@@ -66,6 +66,7 @@ internal static class TradeEndpoints
     public const string TradesPath = "/api/invest/trades";
     public const int DefaultPageSize = 50;
     public const int MaxPageSize = 200;
+    public const int MaxSearchLength = 100;
 
     private const string OrdinaryFill = "TRADE";
 
@@ -106,6 +107,7 @@ internal static class TradeEndpoints
     {
         if (year is < 2000 or > 9998
             || side is not (null or "BUY" or "SELL")
+            || search?.Length > MaxSearchLength
             || pageSize is < 1 or > MaxPageSize
             || page < 1
             || page > int.MaxValue / pageSize)

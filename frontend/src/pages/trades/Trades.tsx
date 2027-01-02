@@ -17,8 +17,9 @@ import { getRouteApi } from '@tanstack/react-router';
 import { useEffect, useRef, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import type { components } from '../../api/schema';
+import { userQuery } from '../../auth/user';
 import { formatMoney, none } from './format';
-import { parseTradesSearch, type TradesSearch } from './search';
+import { maxSearchLength, parseTradesSearch, type TradesSearch } from './search';
 import { TradeList } from './TradeList';
 
 type TradePage = components['schemas']['TradePage'];
@@ -26,6 +27,16 @@ type TradePage = components['schemas']['TradePage'];
 const route = getRouteApi('/trades');
 
 export function Trades() {
+  // The shell renders pages for a signed-in user only.
+  const user = useQuery(userQuery);
+  return user.data?.isOwner ? <OwnerTrades /> : <OwnerOnly />;
+}
+
+function OwnerOnly() {
+  return <Alert color="yellow" title="Only the owner can see the trades" />;
+}
+
+function OwnerTrades() {
   const search = route.useSearch();
   const navigate = route.useNavigate();
 
@@ -142,6 +153,7 @@ function Filters({
       <TextInput
         label="ISIN, ticker or name"
         type="search"
+        maxLength={maxSearchLength}
         value={draft}
         onChange={(event) => {
           const value = event.currentTarget.value;
@@ -261,7 +273,7 @@ function Totals({ page }: { page: TradePage }) {
 
 function Failure({ error, retry }: { error: Error; retry: () => void }) {
   if (error instanceof ApiError && error.status === 403) {
-    return <Alert color="yellow" title="Only the owner can see the trades" />;
+    return <OwnerOnly />;
   }
 
   return (

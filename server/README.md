@@ -502,7 +502,7 @@ minutes after the server starts, so time the PC was off is caught up.
 
 `GET /api/invest/trades` (owner only, see *Web frontend*) returns the trades newest first, 50 per
 page (`page`, `pageSize` up to 200), filtered by `year` (Europe/Prague), `side` (`BUY`, `SELL`)
-and `search` (part of an ISIN, ticker or name). With the page come the totals per account currency
+and `search` (part of an ISIN, ticker or name, up to 100 characters). With the page come the totals per account currency
 and side over all matching ordinary trades (splits are counted apart) and the years that have
 trades. Decimal values are text.
 

@@ -89,6 +89,27 @@ it('ignores what the address must not hold', () => {
   expect(parseTradesSearch({ year: 'x', q: '  ', side: 'HOLD', page: 1.5 })).toEqual({});
 });
 
+it.each(['side=x', 'year=1', 'year=abc', 'page=0', 'page=1.5', 'page=abc'])(
+  'shows the screen for an address with %s, and does not send it',
+  async (parameter) => {
+    const { queries } = serve();
+    renderApp(`/trades?${parameter}`);
+
+    await screen.findByRole('table', { name: 'Trades' });
+    expect(queries).toEqual(['']);
+    expect(screen.getByLabelText<HTMLSelectElement>('Year').value).toBe('');
+  },
+);
+
+it('cuts a search that is longer than the server accepts', async () => {
+  const { queries } = serve();
+  renderApp(`/trades?q=${'a'.repeat(150)}`);
+
+  await screen.findByRole('table', { name: 'Trades' });
+  expect(queries).toEqual([`?search=${'a'.repeat(100)}`]);
+  expect(screen.getByLabelText<HTMLInputElement>('ISIN, ticker or name').maxLength).toBe(100);
+});
+
 it('shows the trades and the totals, and marks a split', async () => {
   serve();
   renderApp('/trades');
@@ -163,9 +184,12 @@ it('says so when no trade matches', async () => {
 });
 
 it('offers the screen to the owner only', async () => {
-  serve(empty(403), { ...owner, isOwner: false });
+  const { queries } = serve(empty(403), { ...owner, isOwner: false });
   renderApp('/trades');
 
   await screen.findByText('Only the owner can see the trades');
+  expect(screen.queryByLabelText('Year')).toBeNull();
+  expect(screen.queryByRole('heading', { name: 'Trades' })).toBeNull();
+  expect(queries).toEqual([]);
   expect(screen.queryByRole('link', { name: 'Trades' })).toBeNull();
 });
